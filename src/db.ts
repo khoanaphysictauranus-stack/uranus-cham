@@ -2,7 +2,7 @@
 export interface Exam {
   id: string; name: string; numQuestions: number; totalScore: number;
   keys: Record<string, string[]>;   // mã đề -> đáp án
-  className?: string; teacher?: string; note?: string; createdAt: number;
+  className?: string; teacher?: string; note?: string; noteSig?: string; aiNote?: string; aiSig?: string; createdAt: number;
 }
 export interface Scan {
   id: string; examId: string; sbd: string; code: string; answers: string[];

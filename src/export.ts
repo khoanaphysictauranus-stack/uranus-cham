@@ -17,7 +17,7 @@ export function exportExcel(e: Exam, graded: Graded[]) {
 
   const st = stats(e, g);
   if (st) {
-    const text = e.note || comments(st);
+    const text = e.note || e.aiNote || comments(st);
     const rep: any[][] = [
       ['BIÊN BẢN BÁO CÁO KẾT QUẢ KIỂM TRA'], [e.name + (e.className ? ' - Lớp ' + e.className : '')], ['Ngày lập', new Date().toLocaleDateString('vi-VN')], [],
       ['Số bài', st.n], ['Điểm trung bình', +st.mean.toFixed(2)], ['Trung vị', +st.median.toFixed(2)], ['Cao nhất', +st.max.toFixed(2)], ['Thấp nhất', +st.min.toFixed(2)],

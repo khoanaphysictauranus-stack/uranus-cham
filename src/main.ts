@@ -4,6 +4,7 @@ import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, 
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
+import { aiComment, statsSig } from './ai';
 import { registerSW } from 'virtual:pwa-register';
 
 registerSW({ immediate: true });
@@ -347,7 +348,12 @@ async function pageReport(id: string) {
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all));
   const st = stats(e, g);
   if (!st) { app.innerHTML = header('Biên bản', `#/r/${id}`) + '<main><p class="muted center">Chưa có bài nào chấm được điểm.</p></main>'; return; }
-  const note = e.note || comments(st);
+  const sig = statsSig(e, st);
+  // Ưu tiên: bản thầy/cô đã sửa (cùng số liệu) > nhận xét AI (cùng số liệu) > theo mẫu (tạm thời, AI viết nền)
+  const edited = e.note && e.noteSig === sig ? e.note : '';
+  const ai = e.aiNote && e.aiSig === sig ? e.aiNote : '';
+  const note = edited || ai || comments(st);
+  const needAI = !edited && !ai;
   const maxH = Math.max(...st.hist, 1);
   app.innerHTML = header('Biên bản báo cáo', `#/r/${id}`, `<button class="icon" id="print">🖨</button>`) + `
   <main class="report">
@@ -363,8 +369,9 @@ async function pageReport(id: string) {
     <h3>Phổ điểm</h3>
     <svg viewBox="0 0 330 150" class="hist">${st.hist.map((h, i) => `<rect x="${8 + i * 29}" y="${120 - h / maxH * 100}" width="22" height="${h / maxH * 100}" rx="2"/><text x="${19 + i * 29}" y="136">${i}</text>${h ? `<text x="${19 + i * 29}" y="${115 - h / maxH * 100}">${h}</text>` : ''}`).join('')}<text x="165" y="149" class="ax">điểm</text></svg>
     <h3>Nhận xét</h3>
+    <p class="muted noprint" id="ai-st">${needAI ? (navigator.onLine ? '✨ AI đang viết nhận xét…' : 'Không có mạng: đang dùng nhận xét theo mẫu.') : ''}</p>
     <textarea id="note" rows="12">${esc(note)}</textarea>
-    <div class="noprint row2"><button class="big" id="regen">↻ Tạo lại nhận xét</button><button class="big primary" id="xl">⬇ Excel</button></div>
+    <div class="noprint row2"><button class="big" id="regen">↻ Viết lại nhận xét</button><button class="big primary" id="xl">⬇ Excel</button></div>
     <h3>Phân tích từng câu</h3>
     <table class="tbl small"><thead><tr><th>Câu</th><th>ĐA</th><th>% đúng</th><th>Độ khó</th><th>Phân biệt</th><th>Hay chọn sai</th></tr></thead><tbody>
     ${st.q.map(q => `<tr class="${q.pCorrect < 0.4 ? 'rv' : ''}"><td>${q.q}</td><td>${q.key}</td><td>${Math.round(q.pCorrect * 100)}%</td><td>${difficulty(q.pCorrect)}</td><td>${fmt(q.disc)} ${discLabel(q.disc)}</td><td>${q.topWrong && q.topWrongP > 0 ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''}</td></tr>`).join('')}
@@ -373,8 +380,19 @@ async function pageReport(id: string) {
   </main>`;
   const ta = $<HTMLTextAreaElement>('#note');
   const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }; fit();
-  ta.oninput = async () => { fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value }); };
-  $('#regen').onclick = async () => { ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '' }); };
+  let typed = false;
+  ta.oninput = async () => { typed = true; fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value, noteSig: sig }); };
+  const runAI = async () => {
+    const stEl = $('#ai-st'); if (!navigator.onLine) { stEl.textContent = 'Không có mạng: đang dùng nhận xét theo mẫu.'; return; }
+    stEl.textContent = '✨ AI đang viết nhận xét…';
+    const txt = await aiComment(e, st);
+    if (!document.body.contains(ta)) return;
+    if (!txt) { stEl.textContent = 'Chưa kết nối được AI: đang dùng nhận xét theo mẫu.'; return; }
+    await exams.put({ ...(await exams.get(id))!, aiNote: txt, aiSig: sig });
+    if (!typed) { ta.value = txt; fit(); } stEl.textContent = '✨ Nhận xét do AI viết từ số liệu. Thầy/cô sửa trực tiếp được.';
+  };
+  if (needAI) runAI(); else if (ai && !edited) $('#ai-st').textContent = '✨ Nhận xét do AI viết từ số liệu. Thầy/cô sửa trực tiếp được.';
+  $('#regen').onclick = async () => { typed = false; ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '', noteSig: '', aiNote: '', aiSig: '' }); runAI(); };
   $('#print').onclick = () => window.print();
   $('#xl').onclick = async () => exportExcel((await exams.get(id))!, g);
 }

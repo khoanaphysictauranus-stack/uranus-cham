@@ -43,13 +43,30 @@ export function redChannel(rgba: Uint8ClampedArray | Uint8Array, w: number, h: n
   return { w: ow, h: oh, d };
 }
 
+// Kênh sáng nhất max(R,G,B): ô định vị in ĐEN vẫn tối; mực xanh/tím (bút bi) và watermark đỏ trở nên sáng -> không bị nhầm là ô định vị
+export function maxChannel(rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, outW = w): Gray {
+  const s = w / outW, ow = Math.round(w / s), oh = Math.round(h / s);
+  const d = new Uint8Array(ow * oh), k = Math.max(1, Math.floor(s));
+  for (let y = 0; y < oh; y++) {
+    const sy = Math.min(h - k, Math.floor(y * s));
+    for (let x = 0; x < ow; x++) {
+      const sx = Math.min(w - k, Math.floor(x * s));
+      let acc = 0;
+      for (let yy = 0; yy < k; yy++) { let p = ((sy + yy) * w + sx) * 4; for (let xx = 0; xx < k; xx++, p += 4) { const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2]; acc += r > g ? (r > b ? r : b) : (g > b ? g : b); } }
+      d[y * ow + x] = acc / (k * k);
+    }
+  }
+  return { w: ow, h: oh, d };
+}
+
 function integral(g: Gray) {
   const W = g.w + 1, I = new Float64Array(W * (g.h + 1));
   for (let y = 0; y < g.h; y++) { let row = 0; for (let x = 0; x < g.w; x++) { row += g.d[y * g.w + x]; I[(y + 1) * W + x + 1] = I[y * W + x + 1] + row; } }
   return I;
 }
 
-interface Blob { area: number; cx: number; cy: number; x0: number; y0: number; x1: number; y1: number }
+interface Blob { area: number; cx: number; cy: number; x0: number; y0: number; x1: number; y1: number; round: number }
+// round = diện tích / (π·r_max²): hình vuông ≈ 0.64, hình tròn ≈ 1 (không phụ thuộc góc xoay)
 
 // Nhị phân thích nghi + tìm vùng liên thông
 function darkBlobs(g: Gray, win: number, k: number): Blob[] {
@@ -63,21 +80,27 @@ function darkBlobs(g: Gray, win: number, k: number): Blob[] {
       bin[y * w + x] = d[y * w + x] < m * k ? 1 : 0;
     }
   }
-  const blobs: Blob[] = [], stack = new Int32Array(w * h);
+  const blobs: Blob[] = [], stack = new Int32Array(w * h), pix = new Int32Array(w * h);
   for (let i = 0; i < bin.length; i++) {
     if (bin[i] !== 1) continue;
     let sp = 0; stack[sp++] = i; bin[i] = 2;
-    const b: Blob = { area: 0, cx: 0, cy: 0, x0: 1e9, y0: 1e9, x1: -1, y1: -1 };
+    const b: Blob = { area: 0, cx: 0, cy: 0, x0: 1e9, y0: 1e9, x1: -1, y1: -1, round: 1 };
     while (sp) {
       const p = stack[--sp], x = p % w, y = (p / w) | 0;
-      b.area++; b.cx += x; b.cy += y;
+      pix[b.area] = p; b.area++; b.cx += x; b.cy += y;
       if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
       if (x > 0 && bin[p - 1] === 1) { bin[p - 1] = 2; stack[sp++] = p - 1; }
       if (x < w - 1 && bin[p + 1] === 1) { bin[p + 1] = 2; stack[sp++] = p + 1; }
       if (y > 0 && bin[p - w] === 1) { bin[p - w] = 2; stack[sp++] = p - w; }
       if (y < h - 1 && bin[p + w] === 1) { bin[p + w] = 2; stack[sp++] = p + w; }
     }
-    b.cx /= b.area; b.cy /= b.area; blobs.push(b);
+    b.cx /= b.area; b.cy /= b.area;
+    if (b.area >= 12 && b.area < 40000) {
+      let r2 = 0;
+      for (let k = 0; k < b.area; k++) { const q = pix[k], dx = q % w - b.cx, dy = ((q / w) | 0) - b.cy, d2 = dx * dx + dy * dy; if (d2 > r2) r2 = d2; }
+      const r = Math.sqrt(r2) + 0.5; b.round = b.area / (Math.PI * r * r);
+    }
+    blobs.push(b);
   }
   return blobs;
 }
@@ -106,16 +129,38 @@ export function applyH(H: number[], x: number, y: number): Pt {
 /* ---------- tìm 6 marker lớn ---------- */
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
+// Toạ độ mẫu (URANUS A5): ô vuông nhỏ định vị khối + các điểm lề trắng
+const SMALL_MARKS: Pt[] = [[572.5, 602.5], [872, 602.5], [572.5, 1225.5], [872, 1224.5], [572.5, 1848], [872, 1846.5]];
+const WHITE_PTS: Pt[] = [[118, 574], [1320, 574], [118, 1462], [1320, 1462], [720, 1906], [250, 1906], [1190, 1906], [1320, 300]];
+const TPL_M = { TL: [118, 131] as Pt, TR: [1320, 131] as Pt, ML: [118, 1018] as Pt, MR: [1320, 1018] as Pt, BL: [118, 1906] as Pt, BR: [1320, 1906] as Pt };
+function verifyLayout(g: Gray, c: Corners6): number {
+  const Ht = homography([TPL_M.TL, TPL_M.TR, TPL_M.MR, TPL_M.ML], [c.TL, c.TR, c.MR, c.ML]);
+  const Hb = homography([TPL_M.ML, TPL_M.MR, TPL_M.BR, TPL_M.BL], [c.ML, c.MR, c.BR, c.BL]);
+  const map = (x: number, y: number) => applyH(y < 1018 ? Ht : Hb, x, y);
+  const val = (p: Pt) => { const x = Math.round(p[0]), y = Math.round(p[1]); return x >= 1 && y >= 1 && x < g.w - 1 && y < g.h - 1 ? (g.d[y * g.w + x] + g.d[y * g.w + x - 1] + g.d[y * g.w + x + 1] + g.d[(y - 1) * g.w + x] + g.d[(y + 1) * g.w + x]) / 5 : -1; };
+  // mức đen/trắng tham chiếu: lấy từ chính 6 ô định vị lớn và các điểm lề
+  const blacks = (['TL', 'TR', 'ML', 'MR', 'BL', 'BR'] as const).map(k => val(c[k]));
+  const whites = WHITE_PTS.map(p => val(map(p[0], p[1])));
+  if (blacks.some(v => v < 0) || whites.some(v => v < 0)) return 0;
+  const bk = blacks.reduce((a, b) => a + b, 0) / 6, wsorted = whites.slice().sort((a, b) => a - b), wt = wsorted[Math.floor(wsorted.length / 2)];
+  if (wt - bk < 40) return 0;
+  const mid = (bk + wt) / 2;
+  let v = 0;
+  for (const p of SMALL_MARKS) if (val(map(p[0], p[1])) < mid) v += 1.5;
+  for (const w of whites) if (w > mid) v += 0.5;
+  return v; // tối đa 9 + 4 = 13
+}
+
 export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: Pt[] } {
   const minSide = Math.min(g.w, g.h);
   const blobs = darkBlobs(g, Math.max(15, Math.round(minSide / 10)) | 1, 0.72);
   const minA = Math.max(12, minSide * minSide * 0.00006), maxA = minSide * minSide * 0.01;
   const cands = blobs.filter(b => {
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-    return b.area >= minA && b.area <= maxA && bw / bh > 0.5 && bw / bh < 2 && b.area / (bw * bh) > 0.5;
-  }).sort((a, b) => b.area - a.area).slice(0, 16);
+    return b.area >= minA && b.area <= maxA && bw / bh > 0.5 && bw / bh < 2 && b.area / (bw * bh) > 0.45;
+  }).sort((a, b) => b.area - a.area).slice(0, 26);
   const P = cands.map(b => [b.cx, b.cy] as Pt);
-  let best: { score: number; c: Corners6 } | null = null;
+  const combos: { score: number; c: Corners6 }[] = [];
   const n = cands.length;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let e = c + 1; e < n; e++) {
     const idx = [a, b, c, e];
@@ -144,7 +189,7 @@ export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: 
       let midErr = 0;
       for (const [i0, i1] of [[off, off + 1], [off + 2, (off + 3) % 4]]) {
         const m: Pt = [(q[i0][0] + q[i1][0]) / 2, (q[i0][1] + q[i1][1]) / 2];
-        let bm: Pt | null = null, bd = Math.max(markerSide * 1.5, s[i0] * 0.06);
+        let bm: Pt | null = null, bd = Math.max(markerSide * 1.5, s[i0] * 0.12);
         for (let k = 0; k < n; k++) {
           if (idx.includes(k)) continue;
           const ar = cands[k].area; if (ar > amax * 1.8 || ar < amin / 1.8) continue;
@@ -155,16 +200,26 @@ export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: 
       if (!mids[0] || !mids[1]) continue;
       const area = Math.abs((q[0][0] - q[2][0]) * (q[1][1] - q[3][1]) - (q[1][0] - q[3][0]) * (q[0][1] - q[2][1])) / 2;
       const score = area - midErr * long;
-      if (!best || score > best.score) {
+      {
         // đặt nhãn tạm (chiều 180° xác định sau): cạnh q[off]->q[off+1] là cạnh dọc trái
         let TL = q[off], BL = q[off + 1], BR = q[(off + 2) % 4], TR = q[(off + 3) % 4];
         let ML = mids[0]!, MR = mids[1]!;
         // bảo đảm đi theo chiều kim đồng hồ TL->TR->BR (trong hệ toạ độ ảnh)
         const cr = (TR[0] - TL[0]) * (BR[1] - TR[1]) - (TR[1] - TL[1]) * (BR[0] - TR[0]);
         if (cr < 0) { [TL, TR] = [TR, TL]; [BL, BR] = [BR, BL]; [ML, MR] = [MR, ML]; }
-        best = { score, c: { TL, TR, MR, BR, BL, ML } };
+        combos.push({ score, c: { TL, TR, MR, BR, BL, ML } });
       }
     }
+  }
+  // Kiểm chứng theo mẫu phiếu: các ô vuông nhỏ phải đen, vùng lề phải trắng (thử cả 2 chiều)
+  combos.sort((a, b) => b.score - a.score);
+  let best: { v: number; c: Corners6 } | null = null;
+  for (const cb of combos.slice(0, 80)) {
+    for (const c of [cb.c, rotate180(cb.c)]) {
+      const v = verifyLayout(g, c);
+      if (v >= 9 && (!best || v > best.v)) best = { v, c };
+    }
+    if (best && best.v >= 10) break;
   }
   return { corners: best ? best.c : null, candidates: P };
 }
@@ -364,7 +419,7 @@ export const DETECT_W = 640;
 export function processFrame(t: Template, rgba: Uint8ClampedArray | Uint8Array, w: number, h: number, wantColor = true) {
   const t0 = Date.now();
   const detectW = Math.min(DETECT_W, Math.min(w, h)) * (w > h ? w / h : 1);
-  const small = redChannel(rgba, w, h, Math.round(Math.min(w, detectW)));
+  const small = maxChannel(rgba, w, h, Math.round(Math.min(w, detectW)));
   const det = detectMarkers(small);
   if (!det.corners) return { error: 'Không tìm thấy đủ 6 ô định vị' as string, candidates: det.candidates };
   const s = w / small.w;

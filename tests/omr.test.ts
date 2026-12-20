@@ -22,5 +22,11 @@ describe('Nhận diện phiếu', () => {
       expect(r.ms).toBeLessThan(1500);
     });
   }
+  // Ảnh thật: thiếu 2 ô định vị phía trên, nhiều chấm bút bi đậm -> KHÔNG được ghép nhầm khung từ các chấm tô
+  it('không nhận nhầm chấm tô là ô định vị', () => {
+    const img = jpeg.decode(fs.readFileSync('tests/negative_user_bubbles_as_markers.jpg'));
+    const r: any = processFrame(t, img.data, img.width, img.height, false);
+    expect(r.error).toBeDefined();
+  });
   it('tổng hợp', () => { console.log(`Đúng ${okQ}/${totalQ} câu`); });
 });

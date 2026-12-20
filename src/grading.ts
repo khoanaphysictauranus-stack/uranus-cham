@@ -1,4 +1,9 @@
 import type { Exam, Scan } from './db';
+// Tên hiển thị của bài: SBD, hoặc họ tên/“Bài N” khi không tô SBD
+export const label = (s: { sbd: string; no?: number; name?: string }) => s.sbd || s.name || `Bài ${s.no ?? '?'}`;
+// Sắp xếp: có SBD theo SBD, không SBD theo thứ tự quét
+export const bySbd = (a: { sbd: string; no?: number; createdAt: number }, b: { sbd: string; no?: number; createdAt: number }) =>
+  a.sbd && b.sbd ? a.sbd.localeCompare(b.sbd) : a.sbd ? -1 : b.sbd ? 1 : (a.no ?? a.createdAt) - (b.no ?? b.createdAt);
 export interface Graded { scan: Scan; key?: string[]; keyCode?: string; correct: number; score: number | null; notes: string[] }
 
 export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
@@ -21,7 +26,7 @@ export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
   if (blank) notes.push(`${blank} câu bỏ trống`);
   if (unsure && !s.edited) notes.push(`${unsure} câu cần xem lại`);
   if (s.sbd.includes('?')) notes.push('SBD chưa đọc được');
-  if (all && all.some(o => o.id !== s.id && o.sbd === s.sbd)) notes.push('Trùng SBD');
+  if (s.sbd && all && all.some(o => o.id !== s.id && o.sbd === s.sbd)) notes.push('Trùng SBD');
   const score = key ? Math.round(correct / n * exam.totalScore * 100) / 100 : null;
   return { scan: s, key, keyCode, correct, score, notes: [...new Set(notes)] };
 }
@@ -96,6 +101,6 @@ export function comments(s: Stats): string {
   const bad = s.q.filter(q => q.disc < 0 && s.n >= 10);
   if (bad.length) out.push(`6. Lưu ý về đề: ${list(bad.map(q => q.q))} có độ phân biệt âm (nhóm điểm cao làm sai nhiều hơn nhóm điểm thấp). Nên kiểm tra lại đáp án hoặc cách ra đề của các câu này.`);
   if (s.n >= 10) out.push(`7. Độ tin cậy của đề (KR-20) là ${fmt(s.kr20)}: ` + (s.kr20 >= 0.7 ? 'đề có độ tin cậy tốt.' : s.kr20 >= 0.5 ? 'chấp nhận được.' : 'còn thấp, nên tăng số câu có độ phân biệt tốt.'));
-  if (s.low.length) out.push(`8. Học sinh dưới 5 điểm cần quan tâm, phụ đạo: ${s.low.length} em (SBD: ${s.low.map(x => x.scan.sbd).join(', ')}).`);
+  if (s.low.length) out.push(`8. Học sinh dưới 5 điểm cần quan tâm, phụ đạo: ${s.low.length} em (${s.low.map(x => label(x.scan)).join(', ')}).`);
   return out.join('\n');
 }

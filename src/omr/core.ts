@@ -344,12 +344,15 @@ export function readSheet(t: Template, full: Gray, corners: Corners6, rgba?: { d
     } else {
       const cols = b.cells[0].length; let s = '';
       const colVals: number[][] = [];
+      const issues0 = digitIssues.length;
       for (let ci = 0; ci < cols; ci++) {
         const vals = adj[bi].map(row => row[ci]); colVals.push(vals);
         const p = pick(vals);
         if (p.idx >= 0) { s += String(p.idx); if (p.flag === 'unsure') digitIssues.push(`${b.label} cột ${ci + 1} không chắc`); }
         else { s += '?'; digitIssues.push(`${b.label} cột ${ci + 1} ${p.flag === 'double' ? 'tô nhiều ô' : 'bỏ trống'}`); }
       }
+      // SBD không bắt buộc: để trống toàn bộ -> sbd rỗng, không cảnh báo
+      if (b.id === 'sbd' && /^\?+$/.test(s) && colVals.every(v => Math.max(...v) < thr * 0.7)) { s = ''; digitIssues.length = issues0; }
       if (b.id === 'sbd') { sbd = s; sbdFills = colVals; } else { code = s; codeFills = colVals; }
     }
   });

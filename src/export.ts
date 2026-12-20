@@ -1,18 +1,18 @@
 import * as XLSX from 'xlsx';
 import { saveFile, type Exam } from './db';
-import { stats, comments, difficulty, discLabel, band, type Graded } from './grading';
+import { stats, comments, difficulty, discLabel, band, bySbd, type Graded } from './grading';
 
 export async function exportExcel(e: Exam, graded: Graded[]) {
-  const g = graded.slice().sort((a, b) => a.scan.sbd.localeCompare(b.scan.sbd));
+  const g = graded.slice().sort((a, b) => bySbd(a.scan, b.scan));
   const n = e.numQuestions;
-  const head = ['STT', 'SBD', 'Mã đề', 'Số câu đúng', 'Điểm', 'Xếp loại', 'Ghi chú', ...Array.from({ length: n }, (_, i) => 'Câu ' + (i + 1))];
-  const rows = g.map((x, i) => [i + 1, x.scan.sbd, x.scan.code, x.key ? x.correct : '', x.score ?? '', x.score != null ? band(x.score / e.totalScore * 10) : '',
+  const head = ['STT', 'SBD', 'Họ tên', 'Thứ tự quét', 'Mã đề', 'Số câu đúng', 'Điểm', 'Xếp loại', 'Ghi chú', ...Array.from({ length: n }, (_, i) => 'Câu ' + (i + 1))];
+  const rows = g.map((x, i) => [i + 1, x.scan.sbd, x.scan.name || '', x.scan.no ?? '', x.scan.code, x.key ? x.correct : '', x.score ?? '', x.score != null ? band(x.score / e.totalScore * 10) : '',
     x.notes.filter(t => !/cần xem lại/.test(t) || !x.scan.edited).join('; '),
     ...Array.from({ length: n }, (_, q) => { const a = x.scan.answers[q]; return a === '*' ? 'Nhiều' : a || ''; })]);
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.aoa_to_sheet([[`BẢNG ĐIỂM: ${e.name}${e.className ? ' - Lớp ' + e.className : ''}`], [], head, ...rows]);
-  ws1['!cols'] = [{ wch: 5 }, { wch: 9 }, { wch: 7 }, { wch: 11 }, { wch: 7 }, { wch: 11 }, { wch: 30 }, ...Array(n).fill({ wch: 6 })];
-  ws1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }];
+  ws1['!cols'] = [{ wch: 5 }, { wch: 9 }, { wch: 22 }, { wch: 8 }, { wch: 7 }, { wch: 11 }, { wch: 7 }, { wch: 11 }, { wch: 30 }, ...Array(n).fill({ wch: 6 })];
+  ws1['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 9 } }];
   XLSX.utils.book_append_sheet(wb, ws1, 'Bảng điểm');
 
   const st = stats(e, g);

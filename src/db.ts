@@ -8,7 +8,9 @@ export interface Scan {
   id: string; examId: string; sbd: string; code: string; answers: string[];
   flags: string[][]; warnings: string[]; image?: Blob; nameImage?: Blob;
   edited?: boolean; createdAt: number;
-  dbl?: Record<number, string>; // câu tô nhiều ô -> các ô đã tô, VD {5:'AC'}
+  dbl?: Record<number, string>;
+  no?: number;      // thứ tự quét trong bài kiểm tra
+  name?: string;    // họ tên (giáo viên gõ, không bắt buộc) // câu tô nhiều ô -> các ô đã tô, VD {5:'AC'}
 }
 let dbp: Promise<IDBDatabase> | null = null;
 function db() {

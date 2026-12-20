@@ -1,6 +1,6 @@
 import './style.css';
 import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
-import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, type Graded } from './grading';
+import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
@@ -253,12 +253,13 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
     }
     e = (await exams.get(id))!;
     const prev = await scans.byExam(id);
-    const same = prev.find(p => p.sbd === r.sbd && p.answers.join() === r.answers.join());
+    const same = prev.find(p => p.sbd === r.sbd && p.code === r.code && p.answers.join() === r.answers.join());
     if (same) { beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
     const warnings = r.digitIssues as string[];
     const dbl: Record<number, string> = {};
     r.answers.forEach((a: string, q: number) => { if (a === '*') dbl[q] = 'ABCD'.split('').filter((_, k) => r.fills[q][k] >= r.threshold).join(''); });
-    const s: Scan = { id: uid(), examId: id, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, dbl, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
+    const no = prev.reduce((m, p) => Math.max(m, p.no ?? 0), 0) + 1;
+    const s: Scan = { id: uid(), examId: id, no, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, dbl, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
     await scans.put(s); count++;
     const g = grade(e, s, [...prev, s]);
     beep(needsReview(g) ? 'warn' : 'ok');
@@ -268,7 +269,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   function showLast(g: Graded, msg = '') {
     const rv = needsReview(g);
     $('#last').innerHTML = `<a href="#/s/${g.scan.id}" class="lastcard ${rv ? 'rv' : ''}">
-      <div><small>SBD</small><b>${esc(g.scan.sbd)}</b></div><div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>
+      <div><small>${g.scan.sbd ? 'SBD' : 'Không SBD'}</small><b>${esc(label(g.scan))}</b></div><div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>
       <div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score">${fmt(g.score)}</b></div>
       ${msg || g.notes.length ? `<p>${esc(msg || g.notes.join(' · '))}</p>` : ''}</a>`;
   }
@@ -278,7 +279,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
 async function pageResults(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
   const all = await scans.byExam(id);
-  const g = all.map(s => grade(e, s, all)).sort((a, b) => a.scan.sbd.localeCompare(b.scan.sbd));
+  const g = all.map(s => grade(e, s, all)).sort((a, b) => bySbd(a.scan, b.scan));
   const filter = sessionStorage.getItem('flt') === '1';
   const rows = filter ? g.filter(needsReview) : g, nrv = g.filter(needsReview).length;
   const sc = g.filter(x => x.score != null).map(x => x.score!);
@@ -288,10 +289,11 @@ async function pageResults(id: string) {
     <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
     <table class="tbl"><thead><tr><th>SBD</th><th>Mã</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
-    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${esc(x.scan.sbd)}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
+    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
     </tbody></table>
   </main>`;
   app.querySelectorAll<HTMLElement>('tr[data-id]').forEach(r => r.onclick = () => go('#/s/' + r.dataset.id));
+  app.querySelectorAll<HTMLImageElement>('img[data-img]').forEach(im => { const sc = all.find(x => x.id === im.dataset.img); if (sc?.nameImage) im.src = URL.createObjectURL(sc.nameImage); });
   $<HTMLInputElement>('#flt').onchange = ev => { sessionStorage.setItem('flt', (ev.target as HTMLInputElement).checked ? '1' : '0'); route(); };
   $('#xl').onclick = () => exportExcel(e, g);
 }
@@ -302,12 +304,13 @@ async function pageScanDetail(sid: string) {
   const e = (await exams.get(s.examId))!, all = await scans.byExam(s.examId);
   const answers = s.answers.slice();
   const g = grade(e, s, all);
-  app.innerHTML = header('SBD ' + s.sbd, `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
+  app.innerHTML = header(s.sbd ? 'SBD ' + s.sbd : label(s), `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
   <main>
     <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ?? '—'}</b></div></div>
     ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
     ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
-    <div class="row2"><label>SBD<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}"></label><label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label></div>
+    <label>Họ tên (không bắt buộc)<input id="d-name" value="${esc(s.name ?? '')}" placeholder="Gõ tên nếu phiếu không tô SBD"></label>
+    <div class="row2"><label>SBD (không bắt buộc)<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}" placeholder="Bỏ trống"></label><label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label></div>
     <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span> <span class="lg dbl">tô nhiều ô</span></p>
     <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags, dbl: s.dbl })}</div>
     <button class="big primary" id="save">✓ Lưu & đánh dấu đã kiểm tra</button>
@@ -316,7 +319,8 @@ async function pageScanDetail(sid: string) {
   bindGrid($('#grid'), answers);
   $('#save').onclick = async () => {
     const sbd = $<HTMLInputElement>('#d-sbd').value.trim(), code = $<HTMLInputElement>('#d-code').value.trim();
-    await scans.put({ ...s, sbd, code, answers, edited: true, warnings: s.warnings.filter(w => !(/SBD/.test(w) && !sbd.includes('?')) && !(/Mã đề/.test(w) && !code.includes('?'))) });
+    const name = $<HTMLInputElement>('#d-name').value.trim();
+    await scans.put({ ...s, sbd, code, name, answers, edited: true, warnings: s.warnings.filter(w => !(/SBD/.test(w) && !sbd.includes('?')) && !(/Mã đề/.test(w) && !code.includes('?'))) });
     toast('Đã lưu'); history.back();
   };
   $('#del').onclick = async () => { if (confirm('Xoá bài này?')) { await scans.del(sid); history.back(); } };

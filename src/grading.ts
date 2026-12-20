@@ -1,0 +1,101 @@
+import type { Exam, Scan } from './db';
+export interface Graded { scan: Scan; key?: string[]; keyCode?: string; correct: number; score: number | null; notes: string[] }
+
+export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
+  const notes: string[] = [...s.warnings];
+  const codes = Object.keys(exam.keys);
+  let keyCode: string | undefined = exam.keys[s.code] ? s.code : undefined;
+  if (!keyCode && codes.length === 1) { keyCode = codes[0]; if (s.code !== codes[0]) notes.push(`Mã đề ${s.code} khác Key (${codes[0]})`); }
+  if (!keyCode && codes.length > 1) notes.push(`Chưa có Key cho mã đề ${s.code}`);
+  if (!codes.length) notes.push('Chưa quét Key');
+  const key = keyCode ? exam.keys[keyCode] : undefined;
+  const n = exam.numQuestions;
+  let correct = 0, dbl = 0, blank = 0, unsure = 0;
+  for (let i = 0; i < n; i++) {
+    const a = s.answers[i];
+    if (key && a && a === key[i]) correct++;
+    if (a === '*') dbl++; else if (!a) blank++;
+    if (s.flags[i]?.includes('unsure')) unsure++;
+  }
+  if (dbl) notes.push(`${dbl} câu tô nhiều ô`);
+  if (blank) notes.push(`${blank} câu bỏ trống`);
+  if (unsure && !s.edited) notes.push(`${unsure} câu cần xem lại`);
+  if (s.sbd.includes('?')) notes.push('SBD chưa đọc được');
+  if (all && all.some(o => o.id !== s.id && o.sbd === s.sbd)) notes.push('Trùng SBD');
+  const score = key ? Math.round(correct / n * exam.totalScore * 100) / 100 : null;
+  return { scan: s, key, keyCode, correct, score, notes: [...new Set(notes)] };
+}
+export const needsReview = (g: Graded) => g.notes.some(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)) && !g.scan.edited;
+export const fmt = (x: number | null | undefined, d = 2) => x == null || isNaN(x) ? '—' : (+x.toFixed(d)).toLocaleString('vi-VN');
+
+export const BANDS = [
+  { name: 'Giỏi', min: 8 }, { name: 'Khá', min: 6.5 }, { name: 'Trung bình', min: 5 }, { name: 'Yếu', min: 0 },
+];
+export function band(score10: number) { return BANDS.find(b => score10 >= b.min - 1e-9)!.name; }
+
+export interface QStat { q: number; key: string; pCorrect: number; dist: Record<string, number>; topWrong?: string; topWrongP: number; disc: number }
+export interface Stats {
+  n: number; mean: number; median: number; max: number; min: number; sd: number;
+  passRate: number; bands: { name: string; count: number }[]; hist: number[]; q: QStat[];
+  top: Graded[]; low: Graded[]; kr20: number;
+}
+export function stats(exam: Exam, graded: Graded[]): Stats | null {
+  const g = graded.filter(x => x.score != null && x.key);
+  if (!g.length) return null;
+  const to10 = (s: number) => s / exam.totalScore * 10;
+  const sc = g.map(x => to10(x.score!)).sort((a, b) => a - b);
+  const n = sc.length, mean = sc.reduce((a, b) => a + b, 0) / n;
+  const median = n % 2 ? sc[(n - 1) / 2] : (sc[n / 2 - 1] + sc[n / 2]) / 2;
+  const sd = Math.sqrt(sc.reduce((a, b) => a + (b - mean) ** 2, 0) / n);
+  const hist = new Array(11).fill(0); sc.forEach(s => hist[Math.min(10, Math.floor(s + 1e-9))]++);
+  const bands = BANDS.map(b => ({ name: b.name, count: sc.filter(s => band(s) === b.name).length }));
+  const ranked = g.slice().sort((a, b) => b.correct - a.correct);
+  const k = Math.max(1, Math.round(n * 0.27)), upper = ranked.slice(0, k), lower = ranked.slice(-k);
+  const right = (x: Graded, i: number) => x.scan.answers[i] === x.key![i];
+  const q: QStat[] = [];
+  let sumPQ = 0;
+  for (let i = 0; i < exam.numQuestions; i++) {
+    const dist: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, 'Trống': 0, 'Nhiều ô': 0 };
+    g.forEach(x => { const a = x.scan.answers[i]; dist[a === '*' ? 'Nhiều ô' : a || 'Trống']++; });
+    const keys = g.map(x => x.key![i]);
+    const key = keys.every(c => c === keys[0]) ? keys[0] : '(nhiều mã đề)';
+    const p = g.filter(x => right(x, i)).length / n;
+    sumPQ += p * (1 - p);
+    let topWrong: string | undefined, tw = 0;
+    if (key.length === 1) for (const c of 'ABCD') if (c !== key && dist[c] > tw) { tw = dist[c]; topWrong = c; }
+    const disc = upper.filter(x => right(x, i)).length / k - lower.filter(x => right(x, i)).length / k;
+    q.push({ q: i + 1, key, pCorrect: p, dist, topWrong, topWrongP: tw / n, disc });
+  }
+  const varTot = g.map(x => x.correct).reduce((a, b, _, arr) => a + (b - arr.reduce((s, v) => s + v, 0) / n) ** 2, 0) / n;
+  const N = exam.numQuestions, kr20 = varTot > 0 ? N / (N - 1) * (1 - sumPQ / varTot) : 0;
+  return { n, mean, median, max: sc[n - 1], min: sc[0], sd, passRate: sc.filter(s => s >= 5).length / n, bands, hist, q, top: ranked.slice(0, 3), low: ranked.filter(x => to10(x.score!) < 5), kr20 };
+}
+export const difficulty = (p: number) => p >= 0.7 ? 'Dễ' : p >= 0.4 ? 'Trung bình' : 'Khó';
+export const discLabel = (d: number) => d >= 0.4 ? 'Tốt' : d >= 0.2 ? 'Khá' : d >= 0 ? 'Kém' : 'Cần xem lại';
+
+const pc = (x: number) => Math.round(x * 100) + '%';
+const list = (a: number[]) => a.map(x => 'câu ' + x).join(', ').replace(/^câu/, 'Câu');
+
+// Sinh lời nhận xét theo quy tắc (chạy offline)
+export function comments(s: Stats): string {
+  const out: string[] = [];
+  const lvl = s.mean >= 8 ? 'tốt' : s.mean >= 6.5 ? 'khá' : s.mean >= 5 ? 'trung bình' : 'chưa đạt yêu cầu';
+  out.push(`1. Kết quả chung: ${s.n} bài, điểm trung bình ${fmt(s.mean)}, trung vị ${fmt(s.median)}; kết quả chung ở mức ${lvl}. Tỉ lệ đạt từ 5 điểm trở lên là ${pc(s.passRate)}.`);
+  const b = Object.fromEntries(s.bands.map(x => [x.name, x.count]));
+  out.push(`2. Phân loại: Giỏi ${b['Giỏi']} (${pc(b['Giỏi'] / s.n)}), Khá ${b['Khá']} (${pc(b['Khá'] / s.n)}), Trung bình ${b['Trung bình']} (${pc(b['Trung bình'] / s.n)}), Yếu ${b['Yếu']} (${pc(b['Yếu'] / s.n)}).`);
+  out.push(`3. Độ phân hoá: điểm cao nhất ${fmt(s.max)}, thấp nhất ${fmt(s.min)}, độ lệch chuẩn ${fmt(s.sd)}. ` +
+    (s.sd < 1 ? 'Điểm khá đồng đều giữa các học sinh.' : s.sd > 2 ? 'Chênh lệch trình độ giữa các học sinh khá lớn, nên chia nhóm để phụ đạo và bồi dưỡng.' : 'Mức chênh lệch giữa các học sinh ở mức bình thường.'));
+  const hard = s.q.filter(q => q.pCorrect < 0.4).sort((a, b) => a.pCorrect - b.pCorrect);
+  const easy = s.q.filter(q => q.pCorrect >= 0.85);
+  if (hard.length) {
+    out.push(`4. Kiến thức cần củng cố: ${list(hard.slice(0, 8).map(q => q.q))} có tỉ lệ làm đúng dưới 40%. Cần chữa kỹ và ôn lại nội dung liên quan.`);
+    const trap = hard.filter(q => q.topWrong && q.topWrongP >= 0.3).slice(0, 4);
+    if (trap.length) out.push(`   Nhiều học sinh cùng chọn một phương án sai: ` + trap.map(q => `câu ${q.q} có ${pc(q.topWrongP)} chọn ${q.topWrong} (đáp án ${q.key})`).join('; ') + '. Đây có thể là lỗi hiểu sai phổ biến, nên phân tích riêng khi chữa bài.');
+  } else out.push('4. Không có câu nào dưới 40% học sinh làm đúng, nghĩa là học sinh nắm được phần lớn kiến thức trong đề.');
+  if (easy.length) out.push(`5. Phần nắm vững: ${easy.length} câu có từ 85% học sinh làm đúng (${list(easy.slice(0, 10).map(q => q.q))}${easy.length > 10 ? '…' : ''}).`);
+  const bad = s.q.filter(q => q.disc < 0 && s.n >= 10);
+  if (bad.length) out.push(`6. Lưu ý về đề: ${list(bad.map(q => q.q))} có độ phân biệt âm (nhóm điểm cao làm sai nhiều hơn nhóm điểm thấp). Nên kiểm tra lại đáp án hoặc cách ra đề của các câu này.`);
+  if (s.n >= 10) out.push(`7. Độ tin cậy của đề (KR-20) là ${fmt(s.kr20)}: ` + (s.kr20 >= 0.7 ? 'đề có độ tin cậy tốt.' : s.kr20 >= 0.5 ? 'chấp nhận được.' : 'còn thấp, nên tăng số câu có độ phân biệt tốt.'));
+  if (s.low.length) out.push(`8. Học sinh dưới 5 điểm cần quan tâm, phụ đạo: ${s.low.length} em (SBD: ${s.low.map(x => x.scan.sbd).join(', ')}).`);
+  return out.join('\n');
+}

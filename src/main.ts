@@ -1,0 +1,454 @@
+import './style.css';
+import { exams, scans, uid, backup, restore, type Exam, type Scan } from './db';
+import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, type Graded } from './grading';
+import { detect, read, fileToImageData, template } from './omr/client';
+import { beep, unlockAudio } from './feedback';
+import { exportExcel } from './export';
+import { registerSW } from 'virtual:pwa-register';
+
+registerSW({ immediate: true });
+navigator.storage?.persist?.();
+
+const app = document.getElementById('app')!;
+const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector(sel) as T;
+const go = (h: string) => { location.hash = h; };
+let cleanup: (() => void) | null = null;
+
+function toast(msg: string, ms = 2200) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+function sheet(html: string): HTMLElement {
+  const w = document.createElement('div'); w.className = 'sheet-wrap';
+  w.innerHTML = `<div class="sheet">${html}</div>`;
+  w.addEventListener('click', e => { if (e.target === w) w.remove(); });
+  document.body.appendChild(w); return w;
+}
+const header = (title: string, back?: string, right = '') =>
+  `<header class="bar">${back ? `<a class="back" href="${back}">‹</a>` : '<span class="logo">U</span>'}<h1>${esc(title)}</h1><div class="right">${right}</div></header>`;
+
+/* ============ Trang chủ ============ */
+async function pageHome() {
+  const list = await exams.all();
+  const counts = await Promise.all(list.map(e => scans.byExam(e.id).then(s => s.length)));
+  app.innerHTML = header('Uranus Chấm Trắc Nghiệm', undefined, `<a href="#/settings" class="icon">⚙︎</a>`) + `
+  <main>
+    <button class="big primary" id="new">＋ Bài kiểm tra mới</button>
+    ${list.length ? '' : `<p class="muted center">Chưa có bài kiểm tra nào.<br>Bấm nút trên để bắt đầu.</p>`}
+    <div class="cards">${list.map((e, i) => `
+      <a class="card" href="#/e/${e.id}">
+        <b>${esc(e.name)}</b>
+        <span class="muted">${new Date(e.createdAt).toLocaleDateString('vi-VN')} · ${e.numQuestions} câu · ${counts[i]} bài · Key: ${Object.keys(e.keys).join(', ') || 'chưa có'}</span>
+      </a>`).join('')}</div>
+    ${isStandalone() ? '' : `<p class="hint">Mẹo: cài app ra màn hình chính để dùng offline (Safari: nút Chia sẻ → “Thêm vào MH chính”; Chrome: menu ⋮ → “Cài đặt ứng dụng”).</p>`}
+  </main>`;
+  $('#new').onclick = () => examForm();
+}
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
+
+function examForm(e?: Exam) {
+  const s = sheet(`<h2>${e ? 'Sửa bài kiểm tra' : 'Bài kiểm tra mới'}</h2>
+    <label>Tên bài<input id="f-name" value="${esc(e?.name ?? 'Kiểm tra ' + new Date().toLocaleDateString('vi-VN'))}"></label>
+    <div class="row2"><label>Số câu<input id="f-n" type="number" inputmode="numeric" min="1" max="40" value="${e?.numQuestions ?? 40}"></label>
+    <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore ?? 10}"></label></div>
+    <label>Lớp (không bắt buộc)<input id="f-c" value="${esc(e?.className ?? '')}"></label>
+    <button class="big primary" id="f-ok">Lưu</button>`);
+  $('#f-ok', s).onclick = async () => {
+    const n = Math.max(1, Math.min(40, parseInt($<HTMLInputElement>('#f-n', s).value) || 40));
+    const ex: Exam = e ? { ...e } : { id: uid(), name: '', numQuestions: 40, totalScore: 10, keys: {}, createdAt: Date.now() };
+    ex.name = $<HTMLInputElement>('#f-name', s).value.trim() || 'Bài kiểm tra';
+    ex.numQuestions = n; ex.totalScore = parseFloat($<HTMLInputElement>('#f-t', s).value.replace(',', '.')) || 10;
+    ex.className = $<HTMLInputElement>('#f-c', s).value.trim();
+    await exams.put(ex); s.remove(); e ? route() : go('#/e/' + ex.id);
+  };
+}
+
+/* ============ Trang bài kiểm tra ============ */
+async function pageExam(id: string) {
+  const e = await exams.get(id); if (!e) return go('#/');
+  const all = await scans.byExam(id), g = all.map(s => grade(e, s, all)), review = g.filter(needsReview).length;
+  const codes = Object.keys(e.keys);
+  app.innerHTML = header(e.name, '#/', `<button class="icon" id="edit">✎</button>`) + `
+  <main>
+    <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
+    <a class="step" href="#/scan/${id}/key"><span class="num">1</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? 'Đã có Key mã đề: ' + codes.join(', ') : 'Chưa có. Tô 1 phiếu làm đáp án rồi quét.'}</small></div></a>
+    <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>Đã quét ${all.length} bài</small></div></a>
+    <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `⚠ ${review} bài cần xem lại` : 'Xuất Excel, biên bản nhận xét'}</small></div></a>
+    <div class="links">
+      <button class="link" id="manual">Nhập Key bằng tay</button>
+      ${codes.map(c => `<button class="link" data-code="${c}">Xem Key ${c}</button>`).join('')}
+      <button class="link danger" id="del">Xoá bài kiểm tra</button>
+    </div>
+  </main>`;
+  $('#edit').onclick = () => examForm(e);
+  $('#manual').onclick = () => keyEditor(e, '', new Array(e.numQuestions).fill(''));
+  app.querySelectorAll<HTMLElement>('[data-code]').forEach(b => b.onclick = () => keyEditor(e, b.dataset.code!, e.keys[b.dataset.code!]));
+  $('#del').onclick = async () => { if (confirm(`Xoá "${e.name}" và toàn bộ ${all.length} bài đã quét? Không thể hoàn tác.`)) { await exams.del(id); go('#/'); } };
+}
+
+function answerGrid(n: number, answers: string[], opts: { key?: string[]; flags?: string[][] } = {}) {
+  let h = '<div class="agrid">';
+  for (let i = 0; i < n; i++) {
+    const a = answers[i] || '', k = opts.key?.[i], fl = opts.flags?.[i] || [];
+    const cls = fl.includes('unsure') ? 'unsure' : a === '*' ? 'double' : !a ? 'blank' : '';
+    h += `<div class="aq ${cls}" data-q="${i}"><span class="qn">${i + 1}</span>${'ABCD'.split('').map(c =>
+      `<button data-c="${c}" class="${a === c || (a === '*' && false) ? (k ? (k === c ? 'ok' : 'bad') : 'on') : ''} ${k === c ? 'key' : ''}">${c}</button>`).join('')}</div>`;
+  }
+  return h + '</div>';
+}
+function bindGrid(root: HTMLElement, answers: string[], onChange?: () => void) {
+  root.querySelectorAll<HTMLElement>('.aq').forEach(row => row.querySelectorAll<HTMLButtonElement>('button').forEach(b => b.onclick = () => {
+    const q = +row.dataset.q!, c = b.dataset.c!;
+    answers[q] = answers[q] === c ? '' : c;
+    row.classList.remove('unsure', 'double', 'blank');
+    row.querySelectorAll('button').forEach(x => x.classList.remove('on', 'ok', 'bad'));
+    if (answers[q]) b.classList.add('on'); onChange?.();
+  }));
+}
+
+function keyEditor(e: Exam, code: string, answers: string[], flags?: string[][], after?: () => void) {
+  const a = answers.slice(0, e.numQuestions);
+  const issues = a.map((x, i) => (!x || x === '*' || flags?.[i]?.includes('unsure')) ? i + 1 : 0).filter(Boolean);
+  const s = sheet(`<h2>Key đáp án</h2>
+    <label>Mã đề<input id="k-code" inputmode="numeric" value="${esc(code.includes('?') ? '' : code)}" placeholder="VD: 101"></label>
+    <label>Gõ nhanh (tuỳ chọn): <input id="k-quick" placeholder="ABCDABCD..." autocapitalize="characters"></label>
+    ${issues.length ? `<p class="warn">⚠ Kiểm tra lại câu: ${issues.join(', ')}</p>` : ''}
+    <div id="k-grid">${answerGrid(e.numQuestions, a, { flags })}</div>
+    <button class="big primary" id="k-ok">Lưu Key</button>`);
+  bindGrid($('#k-grid', s), a);
+  $<HTMLInputElement>('#k-quick', s).oninput = ev => {
+    const v = (ev.target as HTMLInputElement).value.toUpperCase().replace(/[^ABCD]/g, '');
+    for (let i = 0; i < e.numQuestions; i++) a[i] = v[i] || a[i] || '';
+    $('#k-grid', s).innerHTML = answerGrid(e.numQuestions, a); bindGrid($('#k-grid', s), a);
+  };
+  $('#k-ok', s).onclick = async () => {
+    const c = $<HTMLInputElement>('#k-code', s).value.trim();
+    if (!/^\d{1,3}$/.test(c)) return toast('Nhập mã đề (số)');
+    const miss = a.map((x, i) => !/^[ABCD]$/.test(x) ? i + 1 : 0).filter(Boolean);
+    if (miss.length && !confirm(`Câu ${miss.join(', ')} chưa có đáp án. Vẫn lưu?`)) return;
+    const fresh = (await exams.get(e.id))!;
+    if (code && code !== c && fresh.keys[code] && !flags) delete fresh.keys[code];
+    fresh.keys[c.padStart(3, '0')] = a.map(x => /^[ABCD]$/.test(x) ? x : '');
+    await exams.put(fresh); s.remove(); toast(`Đã lưu Key mã đề ${c.padStart(3, '0')}`);
+    after ? after() : route();
+  };
+  return s;
+}
+
+/* ============ Màn hình quét ============ */
+async function pageScan(id: string, mode: 'key' | 'sheet') {
+  let e = (await exams.get(id))!; if (!e) return go('#/');
+  let count = (await scans.byExam(id)).length;
+  app.innerHTML = `<div class="scan">
+    <video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas>
+    <header class="bar glass"><a class="back" href="#/e/${id}">‹</a><h1>${mode === 'key' ? 'Quét Key' : 'Quét bài'}</h1><div class="right"><span class="pill" id="cnt">${mode === 'key' ? '' : count + ' bài'}</span></div></header>
+    <div class="guide"><div></div></div>
+    <div class="status" id="st">Đưa phiếu vào khung, thấy đủ 6 ô vuông đen</div>
+    <div class="last" id="last"></div>
+    <div class="controls">
+      <label class="ctl">🖼<input type="file" accept="image/*" id="file" hidden><small>Ảnh</small></label>
+      <button class="shutter" id="shot" aria-label="Chụp"></button>
+      <button class="ctl" id="torch">🔦<small>Đèn</small></button>
+    </div>
+    <div class="start" id="start"><button class="big primary">▶ Bắt đầu quét</button><p class="muted">Cho phép dùng camera khi được hỏi</p></div>
+  </div>`;
+  const v = $<HTMLVideoElement>('#v'), ov = $<HTMLCanvasElement>('#ov'), st = $('#st');
+  let stream: MediaStream | null = null, alive = true, busy = false, paused = false;
+  let stableN = 0, lastC: any = null, waitRemoval = false, missN = 0;
+  const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true })!;
+  const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true })!;
+
+  async function startCam() {
+    unlockAudio();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      v.srcObject = stream; await v.play();
+      $('#start').remove(); loop();
+    } catch (err: any) {
+      st.textContent = 'Không mở được camera: ' + (err?.name === 'NotAllowedError' ? 'chưa cấp quyền. Vào Cài đặt → Safari/Chrome → Camera → Cho phép.' : err?.message || err) + ' Có thể dùng nút 🖼 Ảnh.';
+      $('#start')?.remove();
+    }
+  }
+  $('#start button').onclick = startCam;
+  const onVis = () => { if (document.hidden) { stream?.getTracks().forEach(t => t.stop()); stream = null; } else if (alive && !stream && !$('#start')) startCam(); };
+  document.addEventListener('visibilitychange', onVis);
+  cleanup = () => { alive = false; stream?.getTracks().forEach(t => t.stop()); document.removeEventListener('visibilitychange', onVis); };
+
+  $('#torch').onclick = async () => {
+    const tr: any = stream?.getVideoTracks()[0]; if (!tr) return;
+    const on = !(tr.getSettings?.().torch);
+    try { await tr.applyConstraints({ advanced: [{ torch: on }] }); } catch { toast('Thiết bị không hỗ trợ bật đèn từ trình duyệt'); }
+  };
+  $('#shot').onclick = () => { if (v.videoWidth) capture(true); };
+  $<HTMLInputElement>('#file').onchange = async ev => {
+    const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
+    st.textContent = 'Đang đọc ảnh…'; handle(await read(await fileToImageData(f)));
+    (ev.target as HTMLInputElement).value = '';
+  };
+
+  function drawOverlay(c: any, sw: number, sh: number) {
+    const W = ov.clientWidth, H = ov.clientHeight, dpr = devicePixelRatio || 1;
+    if (ov.width !== W * dpr) { ov.width = W * dpr; ov.height = H * dpr; }
+    const x = ov.getContext('2d')!; x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
+    if (!c) return;
+    const s = Math.max(W / sw, H / sh), ox = (W - sw * s) / 2, oy = (H - sh * s) / 2;
+    const P = (p: number[]) => [p[0] * s + ox, p[1] * s + oy];
+    x.strokeStyle = stableN >= 2 ? '#22c55e' : '#facc15'; x.lineWidth = 4; x.beginPath();
+    ['TL', 'TR', 'MR', 'BR', 'BL', 'ML'].forEach((k, i) => { const [px, py] = P(c[k]); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+    x.closePath(); x.stroke();
+    x.fillStyle = x.strokeStyle; ['TL', 'TR', 'MR', 'BR', 'BL', 'ML'].forEach(k => { const [px, py] = P(c[k]); x.beginPath(); x.arc(px, py, 7, 0, 7); x.fill(); });
+  }
+
+  async function loop() {
+    while (alive) {
+      await new Promise(r => requestAnimationFrame(r));
+      if (busy || paused || !v.videoWidth) continue;
+      busy = true;
+      const vw = v.videoWidth, vh = v.videoHeight, k = 480 / Math.min(vw, vh);
+      small.width = Math.round(vw * k); small.height = Math.round(vh * k);
+      sctx.drawImage(v, 0, 0, small.width, small.height);
+      const r = await detect(sctx.getImageData(0, 0, small.width, small.height));
+      if (!alive) return;
+      const c = r.corners;
+      if (c) {
+        missN = 0;
+        const diag = Math.hypot(c.TL[0] - c.BR[0], c.TL[1] - c.BR[1]);
+        const moved = lastC ? Math.max(...(['TL', 'TR', 'BR', 'BL'] as const).map(k => Math.hypot(c[k][0] - lastC[k][0], c[k][1] - lastC[k][1]))) / diag : 1;
+        stableN = moved < 0.02 ? stableN + 1 : 0; lastC = c;
+        const tooSmall = diag < Math.min(small.width, small.height) * 0.6;
+        if (waitRemoval) st.textContent = '✓ Đã chấm. Đưa phiếu tiếp theo vào';
+        else if (tooSmall) st.textContent = 'Đưa điện thoại lại gần hơn';
+        else st.textContent = stableN >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu, giữ yên tay';
+        drawOverlay(c, small.width, small.height);
+        if (!waitRemoval && !tooSmall && stableN >= 3) { busy = false; await capture(false); continue; }
+      } else {
+        stableN = 0; lastC = null; drawOverlay(null, 1, 1);
+        if (++missN >= 4 && waitRemoval) waitRemoval = false;
+        if (!waitRemoval) st.textContent = 'Đưa phiếu vào khung, thấy đủ 6 ô vuông đen';
+      }
+      busy = false;
+    }
+  }
+
+  async function capture(manual: boolean) {
+    busy = true; st.textContent = 'Đang chấm…';
+    full.width = v.videoWidth; full.height = v.videoHeight; fctx.drawImage(v, 0, 0);
+    const out = await read(fctx.getImageData(0, 0, full.width, full.height));
+    busy = false;
+    if (out.error) { if (manual) { beep('warn'); st.textContent = out.error; } stableN = 0; return; }
+    await handle(out);
+  }
+
+  async function handle(out: Awaited<ReturnType<typeof read>>) {
+    if (out.error || !out.result) { beep('warn'); st.textContent = out.error || 'Lỗi'; return; }
+    const r = out.result;
+    waitRemoval = true; stableN = 0;
+    if (mode === 'key') {
+      paused = true; beep('ok');
+      keyEditor(e, r.code, r.answers, r.flags, () => { go('#/e/' + id); });
+      const obs = new MutationObserver(() => { if (!document.querySelector('.sheet-wrap')) { paused = false; obs.disconnect(); } });
+      obs.observe(document.body, { childList: true });
+      return;
+    }
+    e = (await exams.get(id))!;
+    const prev = await scans.byExam(id);
+    const same = prev.find(p => p.sbd === r.sbd && p.answers.join() === r.answers.join());
+    if (same) { beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
+    const warnings = r.digitIssues as string[];
+    const s: Scan = { id: uid(), examId: id, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
+    await scans.put(s); count++;
+    const g = grade(e, s, [...prev, s]);
+    beep(needsReview(g) ? 'warn' : 'ok');
+    $('#cnt').textContent = count + ' bài';
+    showLast(g);
+  }
+  function showLast(g: Graded, msg = '') {
+    const rv = needsReview(g);
+    $('#last').innerHTML = `<a href="#/s/${g.scan.id}" class="lastcard ${rv ? 'rv' : ''}">
+      <div><small>SBD</small><b>${esc(g.scan.sbd)}</b></div><div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>
+      <div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score">${fmt(g.score)}</b></div>
+      ${msg || g.notes.length ? `<p>${esc(msg || g.notes.join(' · '))}</p>` : ''}</a>`;
+  }
+}
+
+/* ============ Bảng điểm ============ */
+async function pageResults(id: string) {
+  const e = await exams.get(id); if (!e) return go('#/');
+  const all = await scans.byExam(id);
+  const g = all.map(s => grade(e, s, all)).sort((a, b) => a.scan.sbd.localeCompare(b.scan.sbd));
+  const filter = sessionStorage.getItem('flt') === '1';
+  const rows = filter ? g.filter(needsReview) : g, nrv = g.filter(needsReview).length;
+  const sc = g.filter(x => x.score != null).map(x => x.score!);
+  app.innerHTML = header('Bảng điểm', `#/e/${id}`) + `
+  <main>
+    <div class="kpis"><div><b>${g.length}</b><small>bài</small></div><div><b>${fmt(sc.reduce((a, b) => a + b, 0) / (sc.length || 1))}</b><small>điểm TB</small></div><div class="${nrv ? 'warnk' : ''}"><b>${nrv}</b><small>cần xem lại</small></div></div>
+    <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
+    <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
+    <table class="tbl"><thead><tr><th>SBD</th><th>Mã</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
+    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${esc(x.scan.sbd)}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
+    </tbody></table>
+  </main>`;
+  app.querySelectorAll<HTMLElement>('tr[data-id]').forEach(r => r.onclick = () => go('#/s/' + r.dataset.id));
+  $<HTMLInputElement>('#flt').onchange = ev => { sessionStorage.setItem('flt', (ev.target as HTMLInputElement).checked ? '1' : '0'); route(); };
+  $('#xl').onclick = () => exportExcel(e, g);
+}
+
+/* ============ Chi tiết một bài ============ */
+async function pageScanDetail(sid: string) {
+  const s = await scans.get(sid); if (!s) return history.back();
+  const e = (await exams.get(s.examId))!, all = await scans.byExam(s.examId);
+  const answers = s.answers.slice();
+  const g = grade(e, s, all);
+  app.innerHTML = header('SBD ' + s.sbd, `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
+  <main>
+    <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ?? '—'}</b></div></div>
+    ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
+    ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
+    <div class="row2"><label>SBD<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}"></label><label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label></div>
+    <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span></p>
+    <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags })}</div>
+    <button class="big primary" id="save">✓ Lưu & đánh dấu đã kiểm tra</button>
+    ${s.image ? `<details><summary>Xem ảnh phiếu</summary><canvas id="img"></canvas></details>` : ''}
+  </main>`;
+  bindGrid($('#grid'), answers);
+  $('#save').onclick = async () => {
+    const sbd = $<HTMLInputElement>('#d-sbd').value.trim(), code = $<HTMLInputElement>('#d-code').value.trim();
+    await scans.put({ ...s, sbd, code, answers, edited: true, warnings: s.warnings.filter(w => !(/SBD/.test(w) && !sbd.includes('?')) && !(/Mã đề/.test(w) && !code.includes('?'))) });
+    toast('Đã lưu'); history.back();
+  };
+  $('#del').onclick = async () => { if (confirm('Xoá bài này?')) { await scans.del(sid); history.back(); } };
+  if (s.image) drawReview($<HTMLCanvasElement>('#img'), s, g);
+}
+
+async function drawReview(c: HTMLCanvasElement, s: Scan, g: Graded, showFills?: number[][]) {
+  const bmp = await createImageBitmap(s.image!);
+  c.width = bmp.width; c.height = bmp.height;
+  const x = c.getContext('2d')!; x.drawImage(bmp, 0, 0);
+  const k = bmp.width / template.width, R = template.bubbleRadius * k;
+  let q = 0;
+  template.blocks.filter(b => b.type === 'mcq').forEach(b => b.cells.forEach(row => {
+    const a = s.answers[q], key = g.key?.[q];
+    row.forEach(([bx, by], ci) => {
+      const ch = 'ABCD'[ci], X = bx * k, Y = by * k;
+      if (key === ch) { x.strokeStyle = '#16a34a'; x.lineWidth = 3; x.beginPath(); x.arc(X, Y, R + 2, 0, 7); x.stroke(); }
+      if (a === ch || (a === '*' && showFills)) {
+        x.fillStyle = key ? (key === ch ? 'rgba(22,163,74,.45)' : 'rgba(220,38,38,.5)') : 'rgba(37,99,235,.45)';
+        x.beginPath(); x.arc(X, Y, R, 0, 7); x.fill();
+      }
+    });
+    q++;
+  }));
+}
+
+/* ============ Biên bản ============ */
+async function pageReport(id: string) {
+  const e = await exams.get(id); if (!e) return go('#/');
+  const all = await scans.byExam(id), g = all.map(s => grade(e, s, all));
+  const st = stats(e, g);
+  if (!st) { app.innerHTML = header('Biên bản', `#/r/${id}`) + '<main><p class="muted center">Chưa có bài nào chấm được điểm.</p></main>'; return; }
+  const note = e.note || comments(st);
+  const maxH = Math.max(...st.hist, 1);
+  app.innerHTML = header('Biên bản báo cáo', `#/r/${id}`, `<button class="icon" id="print">🖨</button>`) + `
+  <main class="report">
+    <h2 class="center">BIÊN BẢN BÁO CÁO KẾT QUẢ KIỂM TRA</h2>
+    <p class="center"><b>${esc(e.name)}</b>${e.className ? ' · Lớp ' + esc(e.className) : ''} · ${new Date().toLocaleDateString('vi-VN')}</p>
+    <table class="tbl info"><tr><td>Số bài</td><td>${st.n}</td><td>Điểm TB</td><td>${fmt(st.mean)}</td></tr>
+      <tr><td>Cao nhất</td><td>${fmt(st.max)}</td><td>Thấp nhất</td><td>${fmt(st.min)}</td></tr>
+      <tr><td>Trung vị</td><td>${fmt(st.median)}</td><td>Độ lệch chuẩn</td><td>${fmt(st.sd)}</td></tr>
+      <tr><td>Tỉ lệ ≥ 5đ</td><td>${Math.round(st.passRate * 100)}%</td><td>Số câu</td><td>${e.numQuestions}</td></tr></table>
+    ${e.totalScore !== 10 ? `<p class="muted">Thống kê quy về thang 10.</p>` : ''}
+    <h3>Xếp loại</h3>
+    <table class="tbl"><tr>${st.bands.map(b => `<th>${b.name}</th>`).join('')}</tr><tr>${st.bands.map(b => `<td>${b.count} (${Math.round(b.count / st.n * 100)}%)</td>`).join('')}</tr></table>
+    <h3>Phổ điểm</h3>
+    <svg viewBox="0 0 330 150" class="hist">${st.hist.map((h, i) => `<rect x="${8 + i * 29}" y="${120 - h / maxH * 100}" width="22" height="${h / maxH * 100}" rx="2"/><text x="${19 + i * 29}" y="136">${i}</text>${h ? `<text x="${19 + i * 29}" y="${115 - h / maxH * 100}">${h}</text>` : ''}`).join('')}<text x="165" y="149" class="ax">điểm</text></svg>
+    <h3>Nhận xét</h3>
+    <textarea id="note" rows="12">${esc(note)}</textarea>
+    <div class="noprint row2"><button class="big" id="regen">↻ Tạo lại nhận xét</button><button class="big primary" id="xl">⬇ Excel</button></div>
+    <h3>Phân tích từng câu</h3>
+    <table class="tbl small"><thead><tr><th>Câu</th><th>ĐA</th><th>% đúng</th><th>Độ khó</th><th>Phân biệt</th><th>Hay chọn sai</th></tr></thead><tbody>
+    ${st.q.map(q => `<tr class="${q.pCorrect < 0.4 ? 'rv' : ''}"><td>${q.q}</td><td>${q.key}</td><td>${Math.round(q.pCorrect * 100)}%</td><td>${difficulty(q.pCorrect)}</td><td>${fmt(q.disc)} ${discLabel(q.disc)}</td><td>${q.topWrong && q.topWrongP > 0 ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="sign"><div>Người lập biểu<br><br><br><br>${esc(e.teacher || '')}</div><div>Tổ trưởng chuyên môn<br><br><br><br></div></div>
+  </main>`;
+  const ta = $<HTMLTextAreaElement>('#note');
+  const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }; fit();
+  ta.oninput = async () => { fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value }); };
+  $('#regen').onclick = async () => { ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '' }); };
+  $('#print').onclick = () => window.print();
+  $('#xl').onclick = async () => exportExcel((await exams.get(id))!, g);
+}
+
+/* ============ Cài đặt ============ */
+function pageSettings() {
+  app.innerHTML = header('Cài đặt', '#/') + `
+  <main>
+    <button class="big" id="bk">⬇ Sao lưu dữ liệu (file .json)</button>
+    <label class="big">⬆ Khôi phục từ file<input type="file" accept=".json,application/json" id="rs" hidden></label>
+    <a class="big" href="#/debug">🔍 Trang kiểm tra nhận diện (debug)</a>
+    <p class="hint">Dữ liệu chỉ lưu trên máy này. Nên sao lưu sau mỗi đợt chấm. Trên iPhone, hãy cài app ra màn hình chính để dữ liệu không bị Safari tự xoá.</p>
+    <p class="muted center">Uranus OMR · mẫu phiếu: ${esc(template.name)}</p>
+  </main>`;
+  $('#bk').onclick = async () => {
+    const b = await backup(), a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = `uranus-omr-saoluu-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  };
+  $<HTMLInputElement>('#rs').onchange = async ev => {
+    const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
+    try { const r = await restore(f); toast(`Đã khôi phục ${r.exams} bài kiểm tra, ${r.scans} phiếu`); } catch (err: any) { toast('Lỗi: ' + err.message); }
+  };
+}
+
+/* ============ Debug ============ */
+function pageDebug() {
+  app.innerHTML = header('Kiểm tra nhận diện', '#/settings') + `
+  <main>
+    <label class="big primary">Chọn ảnh phiếu<input type="file" accept="image/*" id="df" hidden></label>
+    <p class="hint">Hiển thị ảnh sau khi nắn phẳng, khung từng ô và độ đậm (%). Viền xanh lá = máy coi là đã tô; vàng = không chắc; đỏ = tô nhiều ô.</p>
+    <div id="dout"></div>
+  </main>`;
+  $<HTMLInputElement>('#df').onchange = async ev => {
+    const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
+    const out = $('#dout'); out.innerHTML = '<p>Đang xử lý…</p>';
+    const t0 = performance.now(); const r = await read(await fileToImageData(f)); const ms = performance.now() - t0;
+    if (r.error) { out.innerHTML = `<p class="warn">${esc(r.error)}</p>`; return; }
+    const res = r.result, c = r.canvas!, x = c.getContext('2d')!, k = c.width / template.width, R = template.bubbleRadius * k;
+    x.font = `${Math.round(9 * k * 2)}px sans-serif`; x.textAlign = 'center';
+    const mark = (bx: number, by: number, v: number, sel: boolean, col: string) => {
+      x.strokeStyle = sel ? col : 'rgba(0,120,255,.6)'; x.lineWidth = sel ? 3 : 1;
+      x.beginPath(); x.arc(bx * k, by * k, R, 0, 7); x.stroke();
+      x.fillStyle = '#0369a1'; x.fillText(String(Math.round(v * 100)), bx * k, by * k - R - 2);
+    };
+    let q = 0;
+    template.blocks.forEach(b => {
+      if (b.type === 'mcq') b.cells.forEach(row => { const a = res.answers[q], fl = res.flags[q]; row.forEach(([bx, by], ci) => mark(bx, by, res.fills[q][ci], a === 'ABCD'[ci] || (a === '*' && res.fills[q][ci] >= res.threshold), a === '*' ? '#dc2626' : fl.includes('unsure') ? '#eab308' : '#16a34a')); q++; });
+      else { const f = b.id === 'sbd' ? res.sbdFills : res.codeFills, s = b.id === 'sbd' ? res.sbd : res.code; b.cells.forEach((row, d) => row.forEach(([bx, by], ci) => mark(bx, by, f[ci][d], s[ci] === String(d), '#16a34a'))); }
+    });
+    c.style.width = '100%';
+    out.innerHTML = `<p><b>SBD:</b> ${res.sbd} · <b>Mã đề:</b> ${res.code} · <b>Ngưỡng:</b> ${Math.round(res.threshold * 100)}% · <b>Thời gian:</b> ${Math.round(ms)} ms (lõi ${res.ms} ms)</p>
+      <p><b>Đáp án:</b> ${res.answers.map((a: string, i: number) => `${i + 1}${a || '–'}`).join(' ')}</p>
+      ${res.digitIssues.length ? `<p class="warn">${esc(res.digitIssues.join(' · '))}</p>` : ''}`;
+    out.appendChild(c);
+  };
+}
+
+/* ============ Router ============ */
+async function route() {
+  cleanup?.(); cleanup = null;
+  document.querySelectorAll('.sheet-wrap').forEach(s => s.remove());
+  const p = location.hash.replace(/^#\/?/, '').split('/');
+  window.scrollTo(0, 0);
+  switch (p[0]) {
+    case 'e': return pageExam(p[1]);
+    case 'scan': return pageScan(p[1], p[2] === 'key' ? 'key' : 'sheet');
+    case 'r': return pageResults(p[1]);
+    case 's': return pageScanDetail(p[1]);
+    case 'rep': return pageReport(p[1]);
+    case 'settings': return pageSettings();
+    case 'debug': return pageDebug();
+    default: return pageHome();
+  }
+}
+window.addEventListener('hashchange', route);
+route();
+void band;

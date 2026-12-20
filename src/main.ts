@@ -71,9 +71,11 @@ async function pageHome() {
       <li>Giữ yên 1 giây, app tự chụp và kêu <b>bíp</b></li>
       <li>Tô bằng bút chì hoặc bút bi xanh/đen. <b>Không dùng bút đỏ</b></li></ul></div>
     ${isStandalone() ? '' : `<div class="tipcard install"><div class="empty-ic">📲</div><p><b>Cài ra màn hình chính</b> để dùng như app, kể cả khi không có mạng.<br><span class="muted">iPhone: Safari → Chia sẻ → “Thêm vào MH chính”. Android: Chrome → ⋮ → “Cài đặt ứng dụng”.</span></p></div>`}
+    ${FOOTER}
   </main>`;
   $('#new').onclick = () => examForm();
 }
+const FOOTER = `<footer class="credit"><div class="credit-t">PHẦN MỀM CHẤM TRẮC NGHIỆM</div><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`;
 const keyName = (c: string) => c === KEY_ALL ? 'chung' : c;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 
@@ -449,6 +451,7 @@ function pageSettings() {
     <a class="big" href="#/debug">🔍 Trang kiểm tra nhận diện (debug)</a>
     <p class="hint">Dữ liệu chỉ lưu trên máy này. Nên sao lưu sau mỗi đợt chấm. Trên iPhone, hãy cài app ra màn hình chính để dữ liệu không bị Safari tự xoá.</p>
     <p class="muted center">Uranus Scan · mẫu phiếu: ${esc(template.name)}</p>
+    ${FOOTER}
   </main>`;
   $('#bk').onclick = async () => {
     const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

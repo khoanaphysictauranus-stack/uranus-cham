@@ -361,8 +361,8 @@ async function pageScanDetail(sid: string) {
     <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ? keyName(g.keyCode) : '—'}</b></div></div>
     ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
     ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
-    <label>Họ tên (không bắt buộc)<input id="d-name" value="${esc(s.name ?? '')}" placeholder="Gõ tên nếu phiếu không tô SBD"></label>
-    <div class="row2"><label>SBD (không bắt buộc)<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}" placeholder="Bỏ trống"></label>${e.useCode === false ? `<input type="hidden" id="d-code" value="${esc(s.code)}">` : `<label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label>`}</div>
+    <label>Họ tên<input id="d-name" value="${esc(s.name ?? '')}" placeholder="Gõ tên học sinh (nếu cần)"></label>
+    <div class="row2"><label>SBD<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}" placeholder="Nhập SBD"></label>${e.useCode === false ? `<input type="hidden" id="d-code" value="${esc(s.code)}">` : `<label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label>`}</div>
     <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span> <span class="lg dbl">tô nhiều ô</span></p>
     <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags, dbl: s.dbl })}</div>
     <button class="big primary" id="save">✓ Lưu & đánh dấu đã kiểm tra</button>

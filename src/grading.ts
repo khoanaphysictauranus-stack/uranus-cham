@@ -28,7 +28,7 @@ export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
   if (blank) notes.push(`${blank} câu bỏ trống`);
   if (unsure && !s.edited) notes.push(`${unsure} câu cần xem lại`);
   if (s.sbd.includes('?')) notes.push('SBD chưa đọc được');
-  if (!s.sbd && exam.requireSbd !== false) notes.push('Thiếu SBD');
+  if (!s.sbd) notes.push('Thiếu SBD');
   if (s.sbd && all && all.some(o => o.id !== s.id && o.sbd === s.sbd)) notes.push('Trùng SBD');
   const score = key ? Math.round(correct / n * exam.totalScore * 100) / 100 : null;
   return { scan: s, key, keyCode, correct, score, notes: [...new Set(notes)] };

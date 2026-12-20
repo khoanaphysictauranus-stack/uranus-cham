@@ -83,7 +83,6 @@ function examForm(e?: Exam) {
     <div class="row2"><label>Số câu<input id="f-n" type="number" inputmode="numeric" min="1" max="40" value="${e?.numQuestions ?? 40}"></label>
     <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore ?? 10}"></label></div>
     <label>Lớp (không bắt buộc)<input id="f-c" value="${esc(e?.className ?? '')}"></label>
-    <label class="switch-row">Bắt buộc số báo danh<input type="checkbox" id="f-sbd" class="switch" ${e?.requireSbd === false ? '' : 'checked'}></label>
     <label class="switch-row">Dùng mã đề<input type="checkbox" id="f-code" class="switch" ${e?.useCode === false ? '' : 'checked'}></label>
     <button class="big primary" id="f-ok">Lưu</button>`);
   $('#f-ok', s).onclick = async () => {
@@ -92,7 +91,6 @@ function examForm(e?: Exam) {
     ex.name = $<HTMLInputElement>('#f-name', s).value.trim() || 'Bài kiểm tra';
     ex.numQuestions = n; ex.totalScore = parseFloat($<HTMLInputElement>('#f-t', s).value.replace(',', '.')) || 10;
     ex.className = $<HTMLInputElement>('#f-c', s).value.trim();
-    ex.requireSbd = $<HTMLInputElement>('#f-sbd', s).checked;
     const useCode = $<HTMLInputElement>('#f-code', s).checked;
     if (ex.useCode !== false && !useCode) { const ks = Object.keys(ex.keys); if (ks.length) ex.keys = { [KEY_ALL]: ex.keys[ks[0]] }; }
     if (ex.useCode === false && useCode && ex.keys[KEY_ALL]) ex.keys = {};
@@ -113,7 +111,6 @@ async function pageExam(id: string) {
   <main>
     <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
-    <label class="switch-row card-row"><span><b>Bắt buộc số báo danh</b><small>${e.requireSbd === false ? 'Đang tắt: phiếu không tô SBD vẫn chấm, đặt tên “Bài 1, 2…”' : 'Đang bật: phiếu không tô SBD sẽ bị đánh dấu ⚠'}</small></span><input type="checkbox" id="sbd-req" class="switch" ${e.requireSbd === false ? '' : 'checked'}></label>
     <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
@@ -134,7 +131,6 @@ async function pageExam(id: string) {
     if (on && fresh.keys[KEY_ALL]) { toast('Hãy quét lại Key theo từng mã đề'); fresh.keys = {}; }
     await exams.put({ ...fresh, useCode: on }); toast(on ? 'Đã bật: dùng mã đề' : 'Đã tắt: dùng chung 1 Key'); route();
   };
-  $<HTMLInputElement>('#sbd-req').onchange = async ev => { const on = (ev.target as HTMLInputElement).checked; await exams.put({ ...(await exams.get(id))!, requireSbd: on }); toast(on ? 'Đã bật: bắt buộc số báo danh' : 'Đã tắt: không bắt buộc số báo danh'); route(); };
   $('#manual').onclick = () => keyEditor(e, '', new Array(e.numQuestions).fill(''));
   app.querySelectorAll<HTMLElement>('[data-code]').forEach(b => b.onclick = () => keyEditor(e, b.dataset.code!, e.keys[b.dataset.code!]));
   $('#del').onclick = async () => { if (confirm(`Xoá "${e.name}" và toàn bộ ${all.length} bài đã quét? Không thể hoàn tác.`)) { await exams.del(id); go('#/'); } };

@@ -1,6 +1,6 @@
 import './style.css';
 import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
-import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, type Graded } from './grading';
+import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, BANDS, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
@@ -29,19 +29,48 @@ const header = (title: string, back?: string, right = '') =>
   `<header class="bar">${back ? `<a class="back" href="${back}">‹</a>` : '<span class="logo">U</span>'}<h1>${esc(title)}</h1><div class="right">${right}</div></header>`;
 
 /* ============ Trang chủ ============ */
+// Hình phiếu thu nhỏ có 6 ô định vị (minh hoạ cách chụp)
+const SHEET_SVG = `<svg viewBox="0 0 74 104" class="mini-sheet" aria-hidden="true"><rect x="1" y="1" width="72" height="102" rx="3" fill="#fff" stroke="#d6d3d1"/>
+  ${[[5, 5], [63, 5], [5, 48], [63, 48], [5, 93], [63, 93]].map(([x, y]) => `<rect x="${x}" y="${y}" width="6" height="6" fill="#1c1917"/>`).join('')}
+  <rect x="18" y="6" width="38" height="4" rx="2" fill="#ea580c"/>${Array.from({ length: 24 }, (_, i) => `<circle cx="${18 + (i % 4) * 6 + Math.floor(i / 12) * 26}" cy="${30 + Math.floor((i % 12) / 4) * 6 + (i % 3 === 0 ? 30 : 0)}" r="2" fill="${i % 5 === 0 ? '#1c1917' : 'none'}" stroke="#a8a29e" stroke-width=".7"/>`).join('')}</svg>`;
+
 async function pageHome() {
   const list = await exams.all();
-  const counts = await Promise.all(list.map(e => scans.byExam(e.id).then(s => s.length)));
-  app.innerHTML = header('Uranus Chấm Trắc Nghiệm', undefined, `<a href="#/settings" class="icon">⚙︎</a>`) + `
-  <main>
-    <button class="big primary" id="new">＋ Bài kiểm tra mới</button>
-    ${list.length ? '' : `<p class="muted center">Chưa có bài kiểm tra nào.<br>Bấm nút trên để bắt đầu.</p>`}
-    <div class="cards">${list.map((e, i) => `
-      <a class="card" href="#/e/${e.id}">
-        <b>${esc(e.name)}</b>
-        <span class="muted">${new Date(e.createdAt).toLocaleDateString('vi-VN')} · ${e.numQuestions} câu · ${counts[i]} bài · Key: ${Object.keys(e.keys).join(', ') || 'chưa có'}</span>
-      </a>`).join('')}</div>
-    ${isStandalone() ? '' : `<p class="hint">Mẹo: cài app ra màn hình chính để dùng offline (Safari: nút Chia sẻ → “Thêm vào MH chính”; Chrome: menu ⋮ → “Cài đặt ứng dụng”).</p>`}
+  const info = await Promise.all(list.map(async e => {
+    const all = await scans.byExam(e.id), g = all.map(s => grade(e, s, all));
+    const sc = g.filter(x => x.score != null).map(x => x.score! / e.totalScore * 10);
+    const bands = BANDS.map(bd => sc.filter(v => band(v) === bd.name).length);
+    return { n: all.length, mean: sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null, review: g.filter(needsReview).length, bands, sc: sc.length };
+  }));
+  const totalN = info.reduce((a, x) => a + x.n, 0);
+  const allMeans = info.filter(x => x.mean != null);
+  const avg = allMeans.length ? allMeans.reduce((a, x) => a + x.mean! * x.sc, 0) / allMeans.reduce((a, x) => a + x.sc, 0) : null;
+  const h = new Date().getHours(), hello = h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  app.innerHTML = `
+  <section class="hero">
+    <div class="hero-top"><span class="logo light">U</span><b>Uranus Chấm Trắc Nghiệm</b><a href="#/settings" class="icon light">⚙︎</a></div>
+    <p class="hello">${hello}, thầy/cô 👋</p>
+    <div class="hero-kpi"><div><b>${list.length}</b><small>bài kiểm tra</small></div><div><b>${totalN}</b><small>phiếu đã chấm</small></div><div><b>${fmt(avg)}</b><small>điểm TB chung</small></div></div>
+    <button class="big white" id="new">＋ Bài kiểm tra mới</button>
+  </section>
+  <main class="home">
+    ${list.length ? `<h2 class="sec">Bài kiểm tra của tôi</h2>` : ''}
+    <div class="cards">${list.map((e, i) => { const x = info[i], tot = x.bands.reduce((a, b) => a + b, 0) || 1; return `
+      <a class="card exam" href="#/e/${e.id}">
+        <div class="ex-head"><b>${esc(e.name)}</b>${x.review ? `<span class="tag warn-tag">⚠ ${x.review}</span>` : ''}</div>
+        <span class="muted">${new Date(e.createdAt).toLocaleDateString('vi-VN')} · ${e.numQuestions} câu${e.className ? ' · Lớp ' + esc(e.className) : ''} · Key: ${Object.keys(e.keys).join(', ') || '<i>chưa có</i>'}</span>
+        <div class="ex-kpi"><div><b>${x.n}</b><small>bài</small></div><div><b>${fmt(x.mean)}</b><small>điểm TB</small></div></div>
+        ${x.sc ? `<div class="bandbar">${x.bands.map((c, k) => c ? `<span class="b${k}" style="flex:${c / tot}" title="${BANDS[k].name}: ${c}"></span>` : '').join('')}</div>
+        <div class="bandlg">${BANDS.map((bd, k) => `<span><i class="b${k}"></i>${bd.name} ${x.bands[k]}</span>`).join('')}</div>` : ''}
+      </a>`; }).join('')}</div>
+    ${list.length ? '' : `<div class="empty"><div class="empty-ic">📝</div><b>Bắt đầu chấm bài đầu tiên</b><p class="muted">Tạo bài kiểm tra → quét phiếu đáp án (Key) → quét bài học sinh. Điểm và báo cáo có ngay.</p></div>`}
+    <h2 class="sec">Mẹo chụp phiếu chính xác</h2>
+    <div class="tipcard">${SHEET_SVG}<ul>
+      <li>Thấy đủ <b>6 ô vuông đen</b> ở 4 góc và 2 cạnh</li>
+      <li>Đủ sáng, không để bóng tay che phiếu</li>
+      <li>Giữ yên 1 giây, app tự chụp và kêu <b>bíp</b></li>
+      <li>Tô bằng bút chì hoặc bút bi xanh/đen. <b>Không dùng bút đỏ</b></li></ul></div>
+    ${isStandalone() ? '' : `<div class="tipcard install"><div class="empty-ic">📲</div><p><b>Cài ra màn hình chính</b> để dùng như app, kể cả khi không có mạng.<br><span class="muted">iPhone: Safari → Chia sẻ → “Thêm vào MH chính”. Android: Chrome → ⋮ → “Cài đặt ứng dụng”.</span></p></div>`}
   </main>`;
   $('#new').onclick = () => examForm();
 }
@@ -69,14 +98,19 @@ async function pageExam(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all)), review = g.filter(needsReview).length;
   const codes = Object.keys(e.keys);
+  const sc = g.filter(x => x.score != null).map(x => x.score!);
+  const mean = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
+  const recent = g.slice().sort((a, b) => b.scan.createdAt - a.scan.createdAt).slice(0, 5);
   app.innerHTML = header(e.name, '#/', `<button class="icon" id="edit">✎</button>`) + `
   <main>
+    <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
-    <a class="step" href="#/scan/${id}/key"><span class="num">1</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? 'Đã có Key mã đề: ' + codes.join(', ') : 'Chưa có. Tô 1 phiếu làm đáp án rồi quét.'}</small></div></a>
-    <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>Đã quét ${all.length} bài</small></div></a>
-    <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `⚠ ${review} bài cần xem lại` : 'Xuất Excel, biên bản nhận xét'}</small></div></a>
+    <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">Mã ${c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
+    <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
+    <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `<span class="warn-txt">⚠ ${review} bài cần xem lại</span>` : 'Xuất Excel, biên bản nhận xét'}</small></div><span class="go">›</span></a>
+    ${recent.length ? `<h2 class="sec">Vừa quét</h2><div class="recent">${recent.map(x => `<a href="#/s/${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><span>${esc(label(x.scan))}</span><small>${new Date(x.scan.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small><b>${fmt(x.score)}</b></a>`).join('')}</div>` : ''}
     <div class="links">
-      <button class="link" id="manual">Nhập Key bằng tay</button>
+      <button class="link" id="manual">⌨ Nhập Key bằng tay</button>
       ${codes.map(c => `<button class="link" data-code="${c}">Xem Key ${c}</button>`).join('')}
       <button class="link danger" id="del">Xoá bài kiểm tra</button>
     </div>

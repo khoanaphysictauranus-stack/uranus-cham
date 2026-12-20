@@ -4,14 +4,16 @@ export const label = (s: { sbd: string; no?: number; name?: string }) => s.sbd |
 // Sắp xếp: có SBD theo SBD, không SBD theo thứ tự quét
 export const bySbd = (a: { sbd: string; no?: number; createdAt: number }, b: { sbd: string; no?: number; createdAt: number }) =>
   a.sbd && b.sbd ? a.sbd.localeCompare(b.sbd) : a.sbd ? -1 : b.sbd ? 1 : (a.no ?? a.createdAt) - (b.no ?? b.createdAt);
+export const KEY_ALL = 'chung'; // Key dùng chung khi tắt mã đề
 export interface Graded { scan: Scan; key?: string[]; keyCode?: string; correct: number; score: number | null; notes: string[] }
 
 export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
-  const notes: string[] = [...s.warnings];
+  const notes: string[] = s.warnings.filter(w => exam.useCode !== false || !/^Mã đề/.test(w));
   const codes = Object.keys(exam.keys);
-  let keyCode: string | undefined = exam.keys[s.code] ? s.code : undefined;
-  if (!keyCode && codes.length === 1) { keyCode = codes[0]; if (s.code !== codes[0]) notes.push(`Mã đề ${s.code} khác Key (${codes[0]})`); }
-  if (!keyCode && codes.length > 1) notes.push(`Chưa có Key cho mã đề ${s.code}`);
+  const noCode = exam.useCode === false;
+  let keyCode: string | undefined = noCode ? (exam.keys[KEY_ALL] ? KEY_ALL : codes[0]) : exam.keys[s.code] ? s.code : undefined;
+  if (!noCode && !keyCode && codes.length === 1) { keyCode = codes[0]; if (s.code !== codes[0]) notes.push(`Mã đề ${s.code} khác Key (${codes[0]})`); }
+  if (!noCode && !keyCode && codes.length > 1) notes.push(`Chưa có Key cho mã đề ${s.code}`);
   if (!codes.length) notes.push('Chưa quét Key');
   const key = keyCode ? exam.keys[keyCode] : undefined;
   const n = exam.numQuestions;

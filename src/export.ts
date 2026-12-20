@@ -9,6 +9,7 @@ export async function exportExcel(e: Exam, graded: Graded[]) {
   const rows = g.map((x, i) => [i + 1, x.scan.sbd, x.scan.name || '', x.scan.no ?? '', x.scan.code, x.key ? x.correct : '', x.score ?? '', x.score != null ? band(x.score / e.totalScore * 10) : '',
     x.notes.filter(t => !/cần xem lại/.test(t) || !x.scan.edited).join('; '),
     ...Array.from({ length: n }, (_, q) => { const a = x.scan.answers[q]; return a === '*' ? 'Nhiều' : a || ''; })]);
+  if (e.useCode === false) { const ci = head.indexOf('Mã đề'); head.splice(ci, 1); rows.forEach(r => r.splice(ci, 1)); }
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.aoa_to_sheet([[`BẢNG ĐIỂM: ${e.name}${e.className ? ' - Lớp ' + e.className : ''}`], [], head, ...rows]);
   ws1['!cols'] = [{ wch: 5 }, { wch: 9 }, { wch: 22 }, { wch: 8 }, { wch: 7 }, { wch: 11 }, { wch: 7 }, { wch: 11 }, { wch: 30 }, ...Array(n).fill({ wch: 6 })];

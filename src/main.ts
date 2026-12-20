@@ -1,6 +1,6 @@
 import './style.css';
 import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
-import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, BANDS, type Graded } from './grading';
+import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, BANDS, KEY_ALL, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
@@ -58,7 +58,7 @@ async function pageHome() {
     <div class="cards">${list.map((e, i) => { const x = info[i], tot = x.bands.reduce((a, b) => a + b, 0) || 1; return `
       <a class="card exam" href="#/e/${e.id}">
         <div class="ex-head"><b>${esc(e.name)}</b>${x.review ? `<span class="tag warn-tag">⚠ ${x.review}</span>` : ''}</div>
-        <span class="muted">${new Date(e.createdAt).toLocaleDateString('vi-VN')} · ${e.numQuestions} câu${e.className ? ' · Lớp ' + esc(e.className) : ''} · Key: ${Object.keys(e.keys).join(', ') || '<i>chưa có</i>'}</span>
+        <span class="muted">${new Date(e.createdAt).toLocaleDateString('vi-VN')} · ${e.numQuestions} câu${e.className ? ' · Lớp ' + esc(e.className) : ''} · Key: ${Object.keys(e.keys).map(keyName).join(', ') || '<i>chưa có</i>'}</span>
         <div class="ex-kpi"><div><b>${x.n}</b><small>bài</small></div><div><b>${fmt(x.mean)}</b><small>điểm TB</small></div></div>
         ${x.sc ? `<div class="bandbar">${x.bands.map((c, k) => c ? `<span class="b${k}" style="flex:${c / tot}" title="${BANDS[k].name}: ${c}"></span>` : '').join('')}</div>
         <div class="bandlg">${BANDS.map((bd, k) => `<span><i class="b${k}"></i>${bd.name} ${x.bands[k]}</span>`).join('')}</div>` : ''}
@@ -74,6 +74,7 @@ async function pageHome() {
   </main>`;
   $('#new').onclick = () => examForm();
 }
+const keyName = (c: string) => c === KEY_ALL ? 'chung' : c;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 
 function examForm(e?: Exam) {
@@ -83,6 +84,7 @@ function examForm(e?: Exam) {
     <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore ?? 10}"></label></div>
     <label>Lớp (không bắt buộc)<input id="f-c" value="${esc(e?.className ?? '')}"></label>
     <label class="switch-row">Bắt buộc số báo danh<input type="checkbox" id="f-sbd" class="switch" ${e?.requireSbd === false ? '' : 'checked'}></label>
+    <label class="switch-row">Dùng mã đề<input type="checkbox" id="f-code" class="switch" ${e?.useCode === false ? '' : 'checked'}></label>
     <button class="big primary" id="f-ok">Lưu</button>`);
   $('#f-ok', s).onclick = async () => {
     const n = Math.max(1, Math.min(40, parseInt($<HTMLInputElement>('#f-n', s).value) || 40));
@@ -91,6 +93,10 @@ function examForm(e?: Exam) {
     ex.numQuestions = n; ex.totalScore = parseFloat($<HTMLInputElement>('#f-t', s).value.replace(',', '.')) || 10;
     ex.className = $<HTMLInputElement>('#f-c', s).value.trim();
     ex.requireSbd = $<HTMLInputElement>('#f-sbd', s).checked;
+    const useCode = $<HTMLInputElement>('#f-code', s).checked;
+    if (ex.useCode !== false && !useCode) { const ks = Object.keys(ex.keys); if (ks.length) ex.keys = { [KEY_ALL]: ex.keys[ks[0]] }; }
+    if (ex.useCode === false && useCode && ex.keys[KEY_ALL]) ex.keys = {};
+    ex.useCode = useCode;
     await exams.put(ex); s.remove(); e ? route() : go('#/e/' + ex.id);
   };
 }
@@ -108,17 +114,26 @@ async function pageExam(id: string) {
     <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
     <label class="switch-row card-row"><span><b>Bắt buộc số báo danh</b><small>${e.requireSbd === false ? 'Đang tắt: phiếu không tô SBD vẫn chấm, đặt tên “Bài 1, 2…”' : 'Đang bật: phiếu không tô SBD sẽ bị đánh dấu ⚠'}</small></span><input type="checkbox" id="sbd-req" class="switch" ${e.requireSbd === false ? '' : 'checked'}></label>
-    <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">Mã ${c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
+    <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
+    <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
     <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `<span class="warn-txt">⚠ ${review} bài cần xem lại</span>` : 'Xuất Excel, biên bản nhận xét'}</small></div><span class="go">›</span></a>
     ${recent.length ? `<h2 class="sec">Vừa quét</h2><div class="recent">${recent.map(x => `<a href="#/s/${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><span>${esc(label(x.scan))}</span><small>${new Date(x.scan.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small><b>${fmt(x.score)}</b></a>`).join('')}</div>` : ''}
     <div class="links">
       <button class="link" id="manual">⌨ Nhập Key bằng tay</button>
-      ${codes.map(c => `<button class="link" data-code="${c}">Xem Key ${c}</button>`).join('')}
+      ${codes.map(c => `<button class="link" data-code="${c}">Xem Key ${keyName(c)}</button>`).join('')}
       <button class="link danger" id="del">Xoá bài kiểm tra</button>
     </div>
   </main>`;
   $('#edit').onclick = () => examForm(e);
+  $<HTMLInputElement>('#code-use').onchange = async ev => {
+    const on = (ev.target as HTMLInputElement).checked, fresh = (await exams.get(id))!;
+    const ks = Object.keys(fresh.keys);
+    if (!on && ks.length > 1 && !confirm(`Đang có ${ks.length} Key (mã ${ks.join(', ')}). Tắt mã đề sẽ chỉ giữ Key mã ${ks[0]} làm Key chung. Tiếp tục?`)) { (ev.target as HTMLInputElement).checked = true; return; }
+    if (!on && ks.length) fresh.keys = { [KEY_ALL]: fresh.keys[ks[0]] };
+    if (on && fresh.keys[KEY_ALL]) { toast('Hãy quét lại Key theo từng mã đề'); fresh.keys = {}; }
+    await exams.put({ ...fresh, useCode: on }); toast(on ? 'Đã bật: dùng mã đề' : 'Đã tắt: dùng chung 1 Key'); route();
+  };
   $<HTMLInputElement>('#sbd-req').onchange = async ev => { const on = (ev.target as HTMLInputElement).checked; await exams.put({ ...(await exams.get(id))!, requireSbd: on }); toast(on ? 'Đã bật: bắt buộc số báo danh' : 'Đã tắt: không bắt buộc số báo danh'); route(); };
   $('#manual').onclick = () => keyEditor(e, '', new Array(e.numQuestions).fill(''));
   app.querySelectorAll<HTMLElement>('[data-code]').forEach(b => b.onclick = () => keyEditor(e, b.dataset.code!, e.keys[b.dataset.code!]));
@@ -149,7 +164,7 @@ function keyEditor(e: Exam, code: string, answers: string[], flags?: string[][],
   const a = answers.slice(0, e.numQuestions);
   const issues = a.map((x, i) => (!x || x === '*' || flags?.[i]?.includes('unsure')) ? i + 1 : 0).filter(Boolean);
   const s = sheet(`<h2>Key đáp án</h2>
-    <label>Mã đề<input id="k-code" inputmode="numeric" value="${esc(code.includes('?') ? '' : code)}" placeholder="VD: 101"></label>
+    ${e.useCode === false ? '<p class="muted">Không dùng mã đề: Key này dùng chung cho cả lớp.</p>' : `<label>Mã đề<input id="k-code" inputmode="numeric" value="${esc(code.includes('?') || code === KEY_ALL ? '' : code)}" placeholder="VD: 101"></label>`}
     <label>Gõ nhanh (tuỳ chọn): <input id="k-quick" placeholder="ABCDABCD..." autocapitalize="characters"></label>
     ${issues.length ? `<p class="warn">⚠ Kiểm tra lại câu: ${issues.join(', ')}</p>` : ''}
     <div id="k-grid">${answerGrid(e.numQuestions, a, { flags })}</div>
@@ -161,14 +176,17 @@ function keyEditor(e: Exam, code: string, answers: string[], flags?: string[][],
     $('#k-grid', s).innerHTML = answerGrid(e.numQuestions, a); bindGrid($('#k-grid', s), a);
   };
   $('#k-ok', s).onclick = async () => {
-    const c = $<HTMLInputElement>('#k-code', s).value.trim();
-    if (!/^\d{1,3}$/.test(c)) return toast('Nhập mã đề (số)');
+    const noCode = e.useCode === false;
+    const c = noCode ? KEY_ALL : $<HTMLInputElement>('#k-code', s).value.trim();
+    if (!noCode && !/^\d{1,3}$/.test(c)) return toast('Nhập mã đề (số)');
     const miss = a.map((x, i) => !/^[ABCD]$/.test(x) ? i + 1 : 0).filter(Boolean);
     if (miss.length && !confirm(`Câu ${miss.join(', ')} chưa có đáp án. Vẫn lưu?`)) return;
     const fresh = (await exams.get(e.id))!;
     if (code && code !== c && fresh.keys[code] && !flags) delete fresh.keys[code];
-    fresh.keys[c.padStart(3, '0')] = a.map(x => /^[ABCD]$/.test(x) ? x : '');
-    await exams.put(fresh); s.remove(); toast(`Đã lưu Key mã đề ${c.padStart(3, '0')}`);
+    const kc = noCode ? KEY_ALL : c.padStart(3, '0');
+    if (noCode) fresh.keys = {};
+    fresh.keys[kc] = a.map(x => /^[ABCD]$/.test(x) ? x : '');
+    await exams.put(fresh); s.remove(); toast(noCode ? 'Đã lưu Key dùng chung' : `Đã lưu Key mã đề ${kc}`);
     after ? after() : route();
   };
   return s;
@@ -180,7 +198,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   let count = (await scans.byExam(id)).length;
   app.innerHTML = `<div class="scan">
     <video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas>
-    <header class="bar glass"><a class="back" href="#/e/${id}">‹</a><h1>${mode === 'key' ? 'Quét Key' : 'Quét bài'}</h1><div class="right"><span class="pill" id="cnt">${mode === 'key' ? (Object.keys(e.keys).length ? 'Key: ' + Object.keys(e.keys).join(', ') : 'Chưa có Key') : count + ' bài'}</span></div></header>
+    <header class="bar glass"><a class="back" href="#/e/${id}">‹</a><h1>${mode === 'key' ? 'Quét Key' : 'Quét bài'}</h1><div class="right"><span class="pill" id="cnt">${mode === 'key' ? (Object.keys(e.keys).length ? 'Key: ' + Object.keys(e.keys).map(keyName).join(', ') : 'Chưa có Key') : count + ' bài'}</span></div></header>
     <div class="guide"><div></div></div>
     <div class="status" id="st">Đưa phiếu vào khung, thấy đủ 6 ô vuông đen</div>
     <div class="last" id="last"></div>
@@ -284,7 +302,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
     waitRemoval = true; stableN = 0;
     if (mode === 'key') {
       paused = true; beep('ok');
-      keyEditor(e, r.code, r.answers, r.flags, async () => { e = (await exams.get(id))!; $('#cnt').textContent = 'Key: ' + Object.keys(e.keys).join(', '); st.textContent = 'Đã lưu. Quét Key mã đề khác, hoặc bấm ‹ để quay lại'; });
+      keyEditor(e, r.code, r.answers, r.flags, async () => { e = (await exams.get(id))!; $('#cnt').textContent = 'Key: ' + Object.keys(e.keys).map(keyName).join(', '); st.textContent = 'Đã lưu. Quét Key mã đề khác, hoặc bấm ‹ để quay lại'; });
       const obs = new MutationObserver(() => { if (!document.querySelector('.sheet-wrap')) { paused = false; obs.disconnect(); } });
       obs.observe(document.body, { childList: true });
       return;
@@ -307,7 +325,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   function showLast(g: Graded, msg = '') {
     const rv = needsReview(g);
     $('#last').innerHTML = `<a href="#/s/${g.scan.id}" class="lastcard ${rv ? 'rv' : ''}">
-      <div><small>${g.scan.sbd ? 'SBD' : 'Không SBD'}</small><b>${esc(label(g.scan))}</b></div><div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>
+      <div><small>${g.scan.sbd ? 'SBD' : 'Không SBD'}</small><b>${esc(label(g.scan))}</b></div>${e.useCode === false ? '' : `<div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>`}
       <div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score">${fmt(g.score)}</b></div>
       ${msg || g.notes.length ? `<p>${esc(msg || g.notes.join(' · '))}</p>` : ''}</a>`;
   }
@@ -326,8 +344,8 @@ async function pageResults(id: string) {
     <div class="kpis"><div><b>${g.length}</b><small>bài</small></div><div><b>${fmt(sc.reduce((a, b) => a + b, 0) / (sc.length || 1))}</b><small>điểm TB</small></div><div class="${nrv ? 'warnk' : ''}"><b>${nrv}</b><small>cần xem lại</small></div></div>
     <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
-    <table class="tbl"><thead><tr><th>SBD</th><th>Mã</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
-    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Thiếu SBD|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
+    <table class="tbl"><thead><tr><th>SBD</th>${e.useCode === false ? '' : '<th>Mã</th>'}<th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
+    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Thiếu SBD|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td>${e.useCode === false ? '' : `<td>${esc(x.scan.code)}</td>`}<td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
     </tbody></table>
   </main>`;
   app.querySelectorAll<HTMLElement>('tr[data-id]').forEach(r => r.onclick = () => go('#/s/' + r.dataset.id));
@@ -344,11 +362,11 @@ async function pageScanDetail(sid: string) {
   const g = grade(e, s, all);
   app.innerHTML = header(s.sbd ? 'SBD ' + s.sbd : label(s), `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
   <main>
-    <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ?? '—'}</b></div></div>
+    <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ? keyName(g.keyCode) : '—'}</b></div></div>
     ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
     ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
     <label>Họ tên (không bắt buộc)<input id="d-name" value="${esc(s.name ?? '')}" placeholder="Gõ tên nếu phiếu không tô SBD"></label>
-    <div class="row2"><label>SBD (không bắt buộc)<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}" placeholder="Bỏ trống"></label><label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label></div>
+    <div class="row2"><label>SBD (không bắt buộc)<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}" placeholder="Bỏ trống"></label>${e.useCode === false ? `<input type="hidden" id="d-code" value="${esc(s.code)}">` : `<label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label>`}</div>
     <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span> <span class="lg dbl">tô nhiều ô</span></p>
     <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags, dbl: s.dbl })}</div>
     <button class="big primary" id="save">✓ Lưu & đánh dấu đã kiểm tra</button>

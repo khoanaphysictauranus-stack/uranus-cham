@@ -1,4 +1,4 @@
-:root { --o: #ea580c; --o2: #fff7ed; --ink: #1c1917; --mut: #78716c; --line: #e7e5e4; --ok: #16a34a; --bad: #dc2626; --warn: #ca8a04; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); -webkit-tap-highlight-color: transparent; }
+:root { --o: #7a1230; --o2: #fbf0f3; --ink: #1c1917; --mut: #78716c; --line: #e7e5e4; --ok: #16a34a; --bad: #dc2626; --warn: #ca8a04; font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); -webkit-tap-highlight-color: transparent; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #fafaf9; }
 main { padding: 14px 14px calc(30px + env(safe-area-inset-bottom)); max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
@@ -88,8 +88,8 @@ details canvas { width: 100%; margin-top: 8px; border-radius: 8px; }
   .tbl { font-size: 12px; } .tbl tr.rv { background: none; }
 }
 .row2 > * { min-width: 0; } input { width: 100%; min-width: 0; }
-.aq button.dbl { background: #f97316; border-color: #f97316; color: #fff; }
-.lg.dbl { background: #f97316; }
+.aq button.dbl { background: #ea580c; border-color: #ea580c; color: #fff; }
+.lg.dbl { background: #ea580c; }
 .tbl small.why { display: block; font-size: 11px; color: #92400e; font-weight: 400; }
 input[type=checkbox] { width: 22px; height: 22px; flex: none; }
 .nosbd { color: var(--mut); font-style: italic; }
@@ -97,7 +97,7 @@ input[type=checkbox] { width: 22px; height: 22px; flex: none; }
 
 /* ---- giao diện đầy đặn hơn ---- */
 body { background: #f5f5f4; }
-.hero { background: linear-gradient(160deg, #f97316, #c2410c); color: #fff; padding: calc(14px + env(safe-area-inset-top)) 16px 20px; border-radius: 0 0 26px 26px; }
+.hero { background: linear-gradient(160deg, #9b1b42, #5e0d25); color: #fff; padding: calc(14px + env(safe-area-inset-top)) 16px 20px; border-radius: 0 0 26px 26px; }
 .hero > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .hero-top { display: flex; align-items: center; gap: 10px; font-size: 17px; }
 .hero-top b { flex: 1; }
@@ -123,7 +123,7 @@ body { background: #f5f5f4; }
 .tipcard { display: flex; gap: 14px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
 .tipcard ul { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.55; }
 .tipcard p { margin: 0; font-size: 14px; }
-.tipcard.install { background: var(--o2); border-color: #fed7aa; }
+.tipcard.install { background: var(--o2); border-color: #efc9d3; }
 .mini-sheet { width: 74px; flex: none; filter: drop-shadow(0 2px 4px #0002); }
 .step { box-shadow: 0 1px 2px #0000000d; }
 .step > div { flex: 1; } .step .go { font-size: 28px; color: #d6d3d1; }
@@ -142,3 +142,6 @@ body { background: #f5f5f4; }
 input.switch { appearance: none; -webkit-appearance: none; width: 52px; height: 32px; flex: none; border-radius: 99px; background: #d6d3d1; position: relative; border: 0; padding: 0; cursor: pointer; transition: background .2s; }
 input.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0004; transition: transform .2s; }
 input.switch:checked { background: var(--ok); } input.switch:checked::after { transform: translateX(20px); }
+
+.logo-img { width: 34px; height: 34px; border-radius: 10px; display: block; box-shadow: 0 0 0 2px #ffffff40; }
+.bar .logo-img { width: 30px; height: 30px; box-shadow: none; }

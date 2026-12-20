@@ -26,13 +26,13 @@ function sheet(html: string): HTMLElement {
   document.body.appendChild(w); return w;
 }
 const header = (title: string, back?: string, right = '') =>
-  `<header class="bar">${back ? `<a class="back" href="${back}">‹</a>` : '<span class="logo">U</span>'}<h1>${esc(title)}</h1><div class="right">${right}</div></header>`;
+  `<header class="bar">${back ? `<a class="back" href="${back}">‹</a>` : '<img class="logo-img" src="logo-mark.png" alt="Uranus Scan">'}<h1>${esc(title)}</h1><div class="right">${right}</div></header>`;
 
 /* ============ Trang chủ ============ */
 // Hình phiếu thu nhỏ có 6 ô định vị (minh hoạ cách chụp)
 const SHEET_SVG = `<svg viewBox="0 0 74 104" class="mini-sheet" aria-hidden="true"><rect x="1" y="1" width="72" height="102" rx="3" fill="#fff" stroke="#d6d3d1"/>
   ${[[5, 5], [63, 5], [5, 48], [63, 48], [5, 93], [63, 93]].map(([x, y]) => `<rect x="${x}" y="${y}" width="6" height="6" fill="#1c1917"/>`).join('')}
-  <rect x="18" y="6" width="38" height="4" rx="2" fill="#ea580c"/>${Array.from({ length: 24 }, (_, i) => `<circle cx="${18 + (i % 4) * 6 + Math.floor(i / 12) * 26}" cy="${30 + Math.floor((i % 12) / 4) * 6 + (i % 3 === 0 ? 30 : 0)}" r="2" fill="${i % 5 === 0 ? '#1c1917' : 'none'}" stroke="#a8a29e" stroke-width=".7"/>`).join('')}</svg>`;
+  <rect x="18" y="6" width="38" height="4" rx="2" fill="#7a1230"/>${Array.from({ length: 24 }, (_, i) => `<circle cx="${18 + (i % 4) * 6 + Math.floor(i / 12) * 26}" cy="${30 + Math.floor((i % 12) / 4) * 6 + (i % 3 === 0 ? 30 : 0)}" r="2" fill="${i % 5 === 0 ? '#1c1917' : 'none'}" stroke="#a8a29e" stroke-width=".7"/>`).join('')}</svg>`;
 
 async function pageHome() {
   const list = await exams.all();
@@ -48,7 +48,7 @@ async function pageHome() {
   const h = new Date().getHours(), hello = h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
   app.innerHTML = `
   <section class="hero">
-    <div class="hero-top"><span class="logo light">U</span><b>Uranus Chấm Trắc Nghiệm</b><a href="#/settings" class="icon light">⚙︎</a></div>
+    <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><b>Uranus Scan</b><a href="#/settings" class="icon light">⚙︎</a></div>
     <p class="hello">${hello}, thầy/cô 👋</p>
     <div class="hero-kpi"><div><b>${list.length}</b><small>bài kiểm tra</small></div><div><b>${totalN}</b><small>phiếu đã chấm</small></div><div><b>${fmt(avg)}</b><small>điểm TB chung</small></div></div>
     <button class="big white" id="new">＋ Bài kiểm tra mới</button>
@@ -448,7 +448,7 @@ function pageSettings() {
     <label class="big">⬆ Khôi phục từ file<input type="file" accept=".json,application/json" id="rs" hidden></label>
     <a class="big" href="#/debug">🔍 Trang kiểm tra nhận diện (debug)</a>
     <p class="hint">Dữ liệu chỉ lưu trên máy này. Nên sao lưu sau mỗi đợt chấm. Trên iPhone, hãy cài app ra màn hình chính để dữ liệu không bị Safari tự xoá.</p>
-    <p class="muted center">Uranus OMR · mẫu phiếu: ${esc(template.name)}</p>
+    <p class="muted center">Uranus Scan · mẫu phiếu: ${esc(template.name)}</p>
   </main>`;
   $('#bk').onclick = async () => {
     const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -88,3 +88,7 @@ details canvas { width: 100%; margin-top: 8px; border-radius: 8px; }
   .tbl { font-size: 12px; } .tbl tr.rv { background: none; }
 }
 .row2 > * { min-width: 0; } input { width: 100%; min-width: 0; }
+.aq button.dbl { background: #f97316; border-color: #f97316; color: #fff; }
+.lg.dbl { background: #f97316; }
+.tbl small.why { display: block; font-size: 11px; color: #92400e; font-weight: 400; }
+input[type=checkbox] { width: 22px; height: 22px; flex: none; }

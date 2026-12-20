@@ -1,5 +1,5 @@
 import './style.css';
-import { exams, scans, uid, backup, restore, type Exam, type Scan } from './db';
+import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
 import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
@@ -87,13 +87,13 @@ async function pageExam(id: string) {
   $('#del').onclick = async () => { if (confirm(`Xoá "${e.name}" và toàn bộ ${all.length} bài đã quét? Không thể hoàn tác.`)) { await exams.del(id); go('#/'); } };
 }
 
-function answerGrid(n: number, answers: string[], opts: { key?: string[]; flags?: string[][] } = {}) {
+function answerGrid(n: number, answers: string[], opts: { key?: string[]; flags?: string[][]; dbl?: Record<number, string> } = {}) {
   let h = '<div class="agrid">';
   for (let i = 0; i < n; i++) {
     const a = answers[i] || '', k = opts.key?.[i], fl = opts.flags?.[i] || [];
     const cls = fl.includes('unsure') ? 'unsure' : a === '*' ? 'double' : !a ? 'blank' : '';
     h += `<div class="aq ${cls}" data-q="${i}"><span class="qn">${i + 1}</span>${'ABCD'.split('').map(c =>
-      `<button data-c="${c}" class="${a === c || (a === '*' && false) ? (k ? (k === c ? 'ok' : 'bad') : 'on') : ''} ${k === c ? 'key' : ''}">${c}</button>`).join('')}</div>`;
+      `<button data-c="${c}" class="${a === c ? (k ? (k === c ? 'ok' : 'bad') : 'on') : a === '*' && opts.dbl?.[i]?.includes(c) ? 'dbl' : ''} ${k === c ? 'key' : ''}">${c}</button>`).join('')}</div>`;
   }
   return h + '</div>';
 }
@@ -102,7 +102,7 @@ function bindGrid(root: HTMLElement, answers: string[], onChange?: () => void) {
     const q = +row.dataset.q!, c = b.dataset.c!;
     answers[q] = answers[q] === c ? '' : c;
     row.classList.remove('unsure', 'double', 'blank');
-    row.querySelectorAll('button').forEach(x => x.classList.remove('on', 'ok', 'bad'));
+    row.querySelectorAll('button').forEach(x => x.classList.remove('on', 'ok', 'bad', 'dbl'));
     if (answers[q]) b.classList.add('on'); onChange?.();
   }));
 }
@@ -142,7 +142,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   let count = (await scans.byExam(id)).length;
   app.innerHTML = `<div class="scan">
     <video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas>
-    <header class="bar glass"><a class="back" href="#/e/${id}">‹</a><h1>${mode === 'key' ? 'Quét Key' : 'Quét bài'}</h1><div class="right"><span class="pill" id="cnt">${mode === 'key' ? '' : count + ' bài'}</span></div></header>
+    <header class="bar glass"><a class="back" href="#/e/${id}">‹</a><h1>${mode === 'key' ? 'Quét Key' : 'Quét bài'}</h1><div class="right"><span class="pill" id="cnt">${mode === 'key' ? (Object.keys(e.keys).length ? 'Key: ' + Object.keys(e.keys).join(', ') : 'Chưa có Key') : count + ' bài'}</span></div></header>
     <div class="guide"><div></div></div>
     <div class="status" id="st">Đưa phiếu vào khung, thấy đủ 6 ô vuông đen</div>
     <div class="last" id="last"></div>
@@ -246,7 +246,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
     waitRemoval = true; stableN = 0;
     if (mode === 'key') {
       paused = true; beep('ok');
-      keyEditor(e, r.code, r.answers, r.flags, () => { go('#/e/' + id); });
+      keyEditor(e, r.code, r.answers, r.flags, async () => { e = (await exams.get(id))!; $('#cnt').textContent = 'Key: ' + Object.keys(e.keys).join(', '); st.textContent = 'Đã lưu. Quét Key mã đề khác, hoặc bấm ‹ để quay lại'; });
       const obs = new MutationObserver(() => { if (!document.querySelector('.sheet-wrap')) { paused = false; obs.disconnect(); } });
       obs.observe(document.body, { childList: true });
       return;
@@ -256,7 +256,9 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
     const same = prev.find(p => p.sbd === r.sbd && p.answers.join() === r.answers.join());
     if (same) { beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
     const warnings = r.digitIssues as string[];
-    const s: Scan = { id: uid(), examId: id, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
+    const dbl: Record<number, string> = {};
+    r.answers.forEach((a: string, q: number) => { if (a === '*') dbl[q] = 'ABCD'.split('').filter((_, k) => r.fills[q][k] >= r.threshold).join(''); });
+    const s: Scan = { id: uid(), examId: id, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, dbl, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
     await scans.put(s); count++;
     const g = grade(e, s, [...prev, s]);
     beep(needsReview(g) ? 'warn' : 'ok');
@@ -286,7 +288,7 @@ async function pageResults(id: string) {
     <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
     <table class="tbl"><thead><tr><th>SBD</th><th>Mã</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
-    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${esc(x.scan.sbd)}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
+    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${esc(x.scan.sbd)}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
     </tbody></table>
   </main>`;
   app.querySelectorAll<HTMLElement>('tr[data-id]').forEach(r => r.onclick = () => go('#/s/' + r.dataset.id));
@@ -306,8 +308,8 @@ async function pageScanDetail(sid: string) {
     ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
     ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
     <div class="row2"><label>SBD<input id="d-sbd" inputmode="numeric" value="${esc(s.sbd)}"></label><label>Mã đề<input id="d-code" inputmode="numeric" value="${esc(s.code)}"></label></div>
-    <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span></p>
-    <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags })}</div>
+    <p class="muted">Bấm vào ô để sửa. <span class="lg ok">đúng</span> <span class="lg bad">sai</span> <span class="lg key">đáp án</span> <span class="lg unsure">cần xem</span> <span class="lg dbl">tô nhiều ô</span></p>
+    <div id="grid">${answerGrid(e.numQuestions, answers, { key: g.key, flags: s.edited ? [] : s.flags, dbl: s.dbl })}</div>
     <button class="big primary" id="save">✓ Lưu & đánh dấu đã kiểm tra</button>
     ${s.image ? `<details><summary>Xem ảnh phiếu</summary><canvas id="img"></canvas></details>` : ''}
   </main>`;
@@ -347,7 +349,9 @@ async function pageReport(id: string) {
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all));
   const st = stats(e, g);
   if (!st) { app.innerHTML = header('Biên bản', `#/r/${id}`) + '<main><p class="muted center">Chưa có bài nào chấm được điểm.</p></main>'; return; }
-  const note = e.note || comments(st);
+  const sig = `${st.n}|${st.mean.toFixed(3)}`;
+  const stale = !!e.note && e.noteSig !== sig;
+  const note = e.note && !stale ? e.note : comments(st);
   const maxH = Math.max(...st.hist, 1);
   app.innerHTML = header('Biên bản báo cáo', `#/r/${id}`, `<button class="icon" id="print">🖨</button>`) + `
   <main class="report">
@@ -363,6 +367,7 @@ async function pageReport(id: string) {
     <h3>Phổ điểm</h3>
     <svg viewBox="0 0 330 150" class="hist">${st.hist.map((h, i) => `<rect x="${8 + i * 29}" y="${120 - h / maxH * 100}" width="22" height="${h / maxH * 100}" rx="2"/><text x="${19 + i * 29}" y="136">${i}</text>${h ? `<text x="${19 + i * 29}" y="${115 - h / maxH * 100}">${h}</text>` : ''}`).join('')}<text x="165" y="149" class="ax">điểm</text></svg>
     <h3>Nhận xét</h3>
+    ${stale ? '<p class="warn noprint">Số liệu đã thay đổi (thêm bài hoặc sửa điểm) nên nhận xét được viết lại theo số liệu mới.</p>' : ''}
     <textarea id="note" rows="12">${esc(note)}</textarea>
     <div class="noprint row2"><button class="big" id="regen">↻ Tạo lại nhận xét</button><button class="big primary" id="xl">⬇ Excel</button></div>
     <h3>Phân tích từng câu</h3>
@@ -373,8 +378,8 @@ async function pageReport(id: string) {
   </main>`;
   const ta = $<HTMLTextAreaElement>('#note');
   const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }; fit();
-  ta.oninput = async () => { fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value }); };
-  $('#regen').onclick = async () => { ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '' }); };
+  ta.oninput = async () => { fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value, noteSig: sig }); };
+  $('#regen').onclick = async () => { ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '', noteSig: '' }); };
   $('#print').onclick = () => window.print();
   $('#xl').onclick = async () => exportExcel((await exams.get(id))!, g);
 }
@@ -390,8 +395,8 @@ function pageSettings() {
     <p class="muted center">Uranus OMR · mẫu phiếu: ${esc(template.name)}</p>
   </main>`;
   $('#bk').onclick = async () => {
-    const b = await backup(), a = document.createElement('a');
-    a.href = URL.createObjectURL(b); a.download = `uranus-omr-saoluu-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await saveFile(await backup(), `uranus-omr-saoluu-${ds}.json`);
   };
   $<HTMLInputElement>('#rs').onchange = async ev => {
     const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;

@@ -1,8 +1,8 @@
 import * as XLSX from 'xlsx';
-import type { Exam } from './db';
+import { saveFile, type Exam } from './db';
 import { stats, comments, difficulty, discLabel, band, type Graded } from './grading';
 
-export function exportExcel(e: Exam, graded: Graded[]) {
+export async function exportExcel(e: Exam, graded: Graded[]) {
   const g = graded.slice().sort((a, b) => a.scan.sbd.localeCompare(b.scan.sbd));
   const n = e.numQuestions;
   const head = ['STT', 'SBD', 'Mã đề', 'Số câu đúng', 'Điểm', 'Xếp loại', 'Ghi chú', ...Array.from({ length: n }, (_, i) => 'Câu ' + (i + 1))];
@@ -17,7 +17,7 @@ export function exportExcel(e: Exam, graded: Graded[]) {
 
   const st = stats(e, g);
   if (st) {
-    const text = e.note || comments(st);
+    const text = (e.note && e.noteSig === `${st.n}|${st.mean.toFixed(3)}`) ? e.note : comments(st);
     const rep: any[][] = [
       ['BIÊN BẢN BÁO CÁO KẾT QUẢ KIỂM TRA'], [e.name + (e.className ? ' - Lớp ' + e.className : '')], ['Ngày lập', new Date().toLocaleDateString('vi-VN')], [],
       ['Số bài', st.n], ['Điểm trung bình', +st.mean.toFixed(2)], ['Trung vị', +st.median.toFixed(2)], ['Cao nhất', +st.max.toFixed(2)], ['Thấp nhất', +st.min.toFixed(2)],
@@ -34,5 +34,6 @@ export function exportExcel(e: Exam, graded: Graded[]) {
     XLSX.utils.book_append_sheet(wb, ws3, 'Phân tích câu hỏi');
   }
   const safe = e.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'ket-qua';
-  XLSX.writeFile(wb, `Bang diem ${safe}.xlsx`);
+  const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  await saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Bang diem ${safe}.xlsx`);
 }

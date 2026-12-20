@@ -2,12 +2,13 @@
 export interface Exam {
   id: string; name: string; numQuestions: number; totalScore: number;
   keys: Record<string, string[]>;   // mã đề -> đáp án
-  className?: string; teacher?: string; note?: string; createdAt: number;
+  className?: string; teacher?: string; note?: string; noteSig?: string; createdAt: number;
 }
 export interface Scan {
   id: string; examId: string; sbd: string; code: string; answers: string[];
   flags: string[][]; warnings: string[]; image?: Blob; nameImage?: Blob;
   edited?: boolean; createdAt: number;
+  dbl?: Record<number, string>; // câu tô nhiều ô -> các ô đã tô, VD {5:'AC'}
 }
 let dbp: Promise<IDBDatabase> | null = null;
 function db() {
@@ -45,6 +46,17 @@ export const scans = {
 // Sao lưu / khôi phục (ảnh chuyển sang base64)
 const b2u = (b: Blob) => new Promise<string>(r => { const f = new FileReader(); f.onload = () => r(f.result as string); f.readAsDataURL(b); });
 const u2b = async (u: string) => (await fetch(u)).blob();
+// Lưu file: trên iPhone/iPad (nhất là khi đã cài ra màn hình chính) mở bảng Chia sẻ để lưu vào Tệp/Zalo,
+// vì tải file kiểu thường trong app đã cài dễ kẹt ở màn hình xem trước không có nút quay lại.
+export async function saveFile(blob: Blob, name: string) {
+  const file = new File([blob], name, { type: blob.type });
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e: any) { if (e?.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 export async function backup(): Promise<Blob> {
   const ex = await exams.all(), all: any[] = [];
   for (const e of ex) for (const s of await scans.byExam(e.id))

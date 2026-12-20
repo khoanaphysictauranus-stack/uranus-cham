@@ -103,7 +103,7 @@ part:sheet`,i,a(e),`--SocialCalcSpreadsheetControlSave--`].join(`
   ${[[5,5],[63,5],[5,48],[63,48],[5,93],[63,93]].map(([e,t])=>`<rect x="${e}" y="${t}" width="6" height="6" fill="#1c1917"/>`).join(``)}
   <rect x="18" y="6" width="38" height="4" rx="2" fill="#7a1230"/>${Array.from({length:24},(e,t)=>`<circle cx="${18+t%4*6+Math.floor(t/12)*26}" cy="${30+Math.floor(t%12/4)*6+(t%3==0?30:0)}" r="2" fill="${t%5==0?`#1c1917`:`none`}" stroke="#a8a29e" stroke-width=".7"/>`).join(``)}</svg>`;async function r7(){let e=await a.all(),t=await Promise.all(e.map(async e=>{let t=await o.byExam(e.id),n=t.map(n=>h(e,n,t)),r=n.filter(e=>e.score!=null).map(t=>t.score/e.totalScore*10),i=v.map(e=>r.filter(t=>y(t)===e.name).length);return{n:t.length,mean:r.length?r.reduce((e,t)=>e+t,0)/r.length:null,review:n.filter(g).length,bands:i,sc:r.length}})),n=t.reduce((e,t)=>e+t.n,0),r=t.filter(e=>e.mean!=null),i=r.length?r.reduce((e,t)=>e+t.mean*t.sc,0)/r.reduce((e,t)=>e+t.sc,0):null,s=new Date().getHours();m5.innerHTML=`
   <section class="hero">
-    <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><b>Uranus Scan</b><a href="#/settings" class="icon light">⚙︎</a></div>
+    <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><div class="brand"><small>PHẦN MỀM CHẤM TRẮC NGHIỆM</small><b>Uranus Scan</b></div><a href="#/settings" class="icon light">⚙︎</a></div>
     <p class="hello">${s<11?`Chào buổi sáng`:s<14?`Chào buổi trưa`:s<18?`Chào buổi chiều`:`Chào buổi tối`}, thầy/cô 👋</p>
     <div class="hero-kpi"><div><b>${e.length}</b><small>bài kiểm tra</small></div><div><b>${n}</b><small>phiếu đã chấm</small></div><div><b>${_(i)}</b><small>điểm TB chung</small></div></div>
     <button class="big white" id="new">＋ Bài kiểm tra mới</button>
@@ -127,7 +127,7 @@ part:sheet`,i,a(e),`--SocialCalcSpreadsheetControlSave--`].join(`
       <li>Tô bằng bút chì hoặc bút bi xanh/đen. <b>Không dùng bút đỏ</b></li></ul></div>
     ${o7()?``:`<div class="tipcard install"><div class="empty-ic">📲</div><p><b>Cài ra màn hình chính</b> để dùng như app, kể cả khi không có mạng.<br><span class="muted">iPhone: Safari → Chia sẻ → “Thêm vào MH chính”. Android: Chrome → ⋮ → “Cài đặt ứng dụng”.</span></p></div>`}
     ${i7}
-  </main>`,Q(`#new`).onclick=()=>s7()}var i7=`<footer class="credit"><div class="credit-t">PHẦN MỀM CHẤM TRẮC NGHIỆM</div><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`,a7=e=>e===`chung`?`chung`:e,o7=()=>matchMedia(`(display-mode: standalone)`).matches||navigator.standalone;function s7(e){let t=e7(`<h2>${e?`Sửa bài kiểm tra`:`Bài kiểm tra mới`}</h2>
+  </main>`,Q(`#new`).onclick=()=>s7()}var i7=`<footer class="credit"><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`,a7=e=>e===`chung`?`chung`:e,o7=()=>matchMedia(`(display-mode: standalone)`).matches||navigator.standalone;function s7(e){let t=e7(`<h2>${e?`Sửa bài kiểm tra`:`Bài kiểm tra mới`}</h2>
     <label>Tên bài<input id="f-name" value="${Z(e?.name??`Kiểm tra `+new Date().toLocaleDateString(`vi-VN`))}"></label>
     <div class="row2"><label>Số câu<input id="f-n" type="number" inputmode="numeric" min="1" max="40" value="${e?.numQuestions??40}"></label>
     <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore??10}"></label></div>

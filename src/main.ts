@@ -48,7 +48,7 @@ async function pageHome() {
   const h = new Date().getHours(), hello = h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
   app.innerHTML = `
   <section class="hero">
-    <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><b>Uranus Scan</b><a href="#/settings" class="icon light">⚙︎</a></div>
+    <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><div class="brand"><small>PHẦN MỀM CHẤM TRẮC NGHIỆM</small><b>Uranus Scan</b></div><a href="#/settings" class="icon light">⚙︎</a></div>
     <p class="hello">${hello}, thầy/cô 👋</p>
     <div class="hero-kpi"><div><b>${list.length}</b><small>bài kiểm tra</small></div><div><b>${totalN}</b><small>phiếu đã chấm</small></div><div><b>${fmt(avg)}</b><small>điểm TB chung</small></div></div>
     <button class="big white" id="new">＋ Bài kiểm tra mới</button>
@@ -75,7 +75,7 @@ async function pageHome() {
   </main>`;
   $('#new').onclick = () => examForm();
 }
-const FOOTER = `<footer class="credit"><div class="credit-t">PHẦN MỀM CHẤM TRẮC NGHIỆM</div><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`;
+const FOOTER = `<footer class="credit"><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`;
 const keyName = (c: string) => c === KEY_ALL ? 'chung' : c;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 

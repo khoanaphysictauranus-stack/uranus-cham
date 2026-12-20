@@ -82,6 +82,7 @@ function examForm(e?: Exam) {
     <div class="row2"><label>Số câu<input id="f-n" type="number" inputmode="numeric" min="1" max="40" value="${e?.numQuestions ?? 40}"></label>
     <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore ?? 10}"></label></div>
     <label>Lớp (không bắt buộc)<input id="f-c" value="${esc(e?.className ?? '')}"></label>
+    <label class="switch-row">Bắt buộc số báo danh<input type="checkbox" id="f-sbd" class="switch" ${e?.requireSbd === false ? '' : 'checked'}></label>
     <button class="big primary" id="f-ok">Lưu</button>`);
   $('#f-ok', s).onclick = async () => {
     const n = Math.max(1, Math.min(40, parseInt($<HTMLInputElement>('#f-n', s).value) || 40));
@@ -89,6 +90,7 @@ function examForm(e?: Exam) {
     ex.name = $<HTMLInputElement>('#f-name', s).value.trim() || 'Bài kiểm tra';
     ex.numQuestions = n; ex.totalScore = parseFloat($<HTMLInputElement>('#f-t', s).value.replace(',', '.')) || 10;
     ex.className = $<HTMLInputElement>('#f-c', s).value.trim();
+    ex.requireSbd = $<HTMLInputElement>('#f-sbd', s).checked;
     await exams.put(ex); s.remove(); e ? route() : go('#/e/' + ex.id);
   };
 }
@@ -105,6 +107,7 @@ async function pageExam(id: string) {
   <main>
     <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
+    <label class="switch-row card-row"><span><b>Bắt buộc số báo danh</b><small>${e.requireSbd === false ? 'Đang tắt: phiếu không tô SBD vẫn chấm, đặt tên “Bài 1, 2…”' : 'Đang bật: phiếu không tô SBD sẽ bị đánh dấu ⚠'}</small></span><input type="checkbox" id="sbd-req" class="switch" ${e.requireSbd === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">Mã ${c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
     <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `<span class="warn-txt">⚠ ${review} bài cần xem lại</span>` : 'Xuất Excel, biên bản nhận xét'}</small></div><span class="go">›</span></a>
@@ -116,6 +119,7 @@ async function pageExam(id: string) {
     </div>
   </main>`;
   $('#edit').onclick = () => examForm(e);
+  $<HTMLInputElement>('#sbd-req').onchange = async ev => { const on = (ev.target as HTMLInputElement).checked; await exams.put({ ...(await exams.get(id))!, requireSbd: on }); toast(on ? 'Đã bật: bắt buộc số báo danh' : 'Đã tắt: không bắt buộc số báo danh'); route(); };
   $('#manual').onclick = () => keyEditor(e, '', new Array(e.numQuestions).fill(''));
   app.querySelectorAll<HTMLElement>('[data-code]').forEach(b => b.onclick = () => keyEditor(e, b.dataset.code!, e.keys[b.dataset.code!]));
   $('#del').onclick = async () => { if (confirm(`Xoá "${e.name}" và toàn bộ ${all.length} bài đã quét? Không thể hoàn tác.`)) { await exams.del(id); go('#/'); } };
@@ -323,7 +327,7 @@ async function pageResults(id: string) {
     <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
     <table class="tbl"><thead><tr><th>SBD</th><th>Mã</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
-    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
+    ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Thiếu SBD|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td><td>${esc(x.scan.code)}</td><td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
     </tbody></table>
   </main>`;
   app.querySelectorAll<HTMLElement>('tr[data-id]').forEach(r => r.onclick = () => go('#/s/' + r.dataset.id));

@@ -26,11 +26,12 @@ export function grade(exam: Exam, s: Scan, all?: Scan[]): Graded {
   if (blank) notes.push(`${blank} câu bỏ trống`);
   if (unsure && !s.edited) notes.push(`${unsure} câu cần xem lại`);
   if (s.sbd.includes('?')) notes.push('SBD chưa đọc được');
+  if (!s.sbd && exam.requireSbd !== false) notes.push('Thiếu SBD');
   if (s.sbd && all && all.some(o => o.id !== s.id && o.sbd === s.sbd)) notes.push('Trùng SBD');
   const score = key ? Math.round(correct / n * exam.totalScore * 100) / 100 : null;
   return { scan: s, key, keyCode, correct, score, notes: [...new Set(notes)] };
 }
-export const needsReview = (g: Graded) => g.notes.some(n => /xem lại|Trùng|chưa đọc|Chưa có Key|nhiều ô|khác Key/.test(n)) && !g.scan.edited;
+export const needsReview = (g: Graded) => g.notes.some(n => /xem lại|Trùng|chưa đọc|Thiếu SBD|Chưa có Key|nhiều ô|khác Key/.test(n)) && !g.scan.edited;
 export const fmt = (x: number | null | undefined, d = 2) => x == null || isNaN(x) ? '—' : (+x.toFixed(d)).toLocaleString('vi-VN');
 
 export const BANDS = [

@@ -1,5 +1,5 @@
 // Tiện ích chung cho API mã Key (Vercel Blob). File bắt đầu bằng "_" không thành endpoint.
-import { put, list } from '@vercel/blob';
+import { put, list, get } from '@vercel/blob';
 import crypto from 'node:crypto';
 
 export const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ chữ dễ nhầm: I L O 0 1
@@ -9,17 +9,19 @@ export const newCode = () => Array.from(crypto.randomBytes(6), b => ALPHA[b % AL
 export const newToken = () => crypto.randomBytes(18).toString('base64url');
 export const hash = t => crypto.createHash('sha256').update(String(t)).digest('hex');
 
-export async function readJson(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error('read ' + r.status); return r.json(); }
+// Kho riêng tư (private): đọc qua SDK, không qua bộ nhớ đệm
+export async function readJson(pathname) { const r = await get(pathname, { access: 'private', useCache: false }); if (!r) throw new Error('Không đọc được dữ liệu'); return new Response(r.stream).json(); }
+export const PUT_OPTS = { access: 'private', addRandomSuffix: false, contentType: 'application/json' };
 
 // Mỗi lần cập nhật ghi 1 file mới keys/CODE/v000N.json (tránh bộ nhớ đệm CDN), đọc bản có số lớn nhất
 export async function latestKey(code) {
   const { blobs } = await list({ prefix: `keys/${code}/` });
   if (!blobs.length) return null;
   blobs.sort((a, b) => a.pathname.localeCompare(b.pathname));
-  return readJson(blobs[blobs.length - 1].url);
+  return readJson(blobs[blobs.length - 1].pathname);
 }
 export async function writeKey(code, doc) {
-  await put(`keys/${code}/v${String(doc.v).padStart(4, '0')}.json`, JSON.stringify(doc), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
+  await put(`keys/${code}/v${String(doc.v).padStart(4, '0')}.json`, JSON.stringify(doc), PUT_OPTS);
 }
 
 // Kiểm tra dữ liệu bài kiểm tra gửi lên

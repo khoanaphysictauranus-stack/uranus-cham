@@ -1,6 +1,6 @@
 // POST {code, device, sender, scans[]}  -> giáo viên khác gửi kết quả (không có ảnh)
 // GET  ?code=&token=                     -> người tạo gom kết quả: [{device, sender, at, scans}]
-import { normCode, validCode, hash, latestKey, readJson, send } from './_lib.js';
+import { normCode, validCode, hash, latestKey, readJson, send, PUT_OPTS } from './_lib.js';
 import { put, list } from '@vercel/blob';
 
 const clean = s => ({
@@ -19,7 +19,7 @@ export default async function handler(req, res) {
       if (!(await latestKey(code))) return send(res, 404, { error: 'Không tìm thấy mã này' });
       const scans = (req.body?.scans || []).slice(0, 500).map(clean);
       const doc = { device, sender: String(req.body?.sender || '').slice(0, 60), at: Date.now(), scans };
-      await put(`results/${code}/${device}/${Date.now()}.json`, JSON.stringify(doc), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
+      await put(`results/${code}/${device}/${Date.now()}.json`, JSON.stringify(doc), PUT_OPTS);
       return send(res, 200, { ok: true, count: scans.length });
     }
     if (req.method === 'GET') {
@@ -31,7 +31,7 @@ export default async function handler(req, res) {
       const { blobs } = await list({ prefix: `results/${code}/` });
       const latest = {};
       for (const b of blobs) { const dev = b.pathname.split('/')[2]; if (!latest[dev] || b.pathname > latest[dev].pathname) latest[dev] = b; }
-      const out = await Promise.all(Object.values(latest).map(b => readJson(b.url)));
+      const out = await Promise.all(Object.values(latest).map(b => readJson(b.pathname)));
       return send(res, 200, { senders: out });
     }
     return send(res, 405, { error: 'Phương thức không hỗ trợ' });

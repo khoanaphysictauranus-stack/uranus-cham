@@ -2,7 +2,8 @@
 export interface Exam {
   id: string; name: string; numQuestions: number; totalScore: number;
   keys: Record<string, string[]>;   // mã đề -> đáp án
-  className?: string; teacher?: string; note?: string; noteSig?: string; useCode?: boolean; /* mặc định: dùng mã đề */ createdAt: number;
+  className?: string; teacher?: string; note?: string; noteSig?: string; useCode?: boolean; /* mặc định: dùng mã đề */
+  share?: { code: string; token?: string; role: 'owner' | 'member'; v: number; pending?: boolean; sentAt?: number; sentCount?: number }; createdAt: number;
 }
 export interface Scan {
   id: string; examId: string; sbd: string; code: string; answers: string[];
@@ -10,7 +11,8 @@ export interface Scan {
   edited?: boolean; createdAt: number;
   dbl?: Record<number, string>;
   no?: number;      // thứ tự quét trong bài kiểm tra
-  name?: string;    // họ tên (giáo viên gõ, không bắt buộc) // câu tô nhiều ô -> các ô đã tô, VD {5:'AC'}
+  name?: string;    // họ tên (giáo viên gõ, không bắt buộc)
+  from?: string;    // bài gom từ giáo viên khác (tên người gửi) // câu tô nhiều ô -> các ô đã tô, VD {5:'AC'}
 }
 let dbp: Promise<IDBDatabase> | null = null;
 function db() {

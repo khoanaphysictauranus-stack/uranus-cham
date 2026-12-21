@@ -1,0 +1,41 @@
+// Tiện ích chung cho API mã Key (Vercel Blob). File bắt đầu bằng "_" không thành endpoint.
+import { put, list } from '@vercel/blob';
+import crypto from 'node:crypto';
+
+export const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ chữ dễ nhầm: I L O 0 1
+export const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+export const validCode = c => /^[A-HJKMNP-Z2-9]{6}$/.test(c);
+export const newCode = () => Array.from(crypto.randomBytes(6), b => ALPHA[b % ALPHA.length]).join('');
+export const newToken = () => crypto.randomBytes(18).toString('base64url');
+export const hash = t => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+export async function readJson(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error('read ' + r.status); return r.json(); }
+
+// Mỗi lần cập nhật ghi 1 file mới keys/CODE/v000N.json (tránh bộ nhớ đệm CDN), đọc bản có số lớn nhất
+export async function latestKey(code) {
+  const { blobs } = await list({ prefix: `keys/${code}/` });
+  if (!blobs.length) return null;
+  blobs.sort((a, b) => a.pathname.localeCompare(b.pathname));
+  return readJson(blobs[blobs.length - 1].url);
+}
+export async function writeKey(code, doc) {
+  await put(`keys/${code}/v${String(doc.v).padStart(4, '0')}.json`, JSON.stringify(doc), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
+}
+
+// Kiểm tra dữ liệu bài kiểm tra gửi lên
+export function cleanExam(e) {
+  if (!e || typeof e !== 'object') throw new Error('Thiếu dữ liệu bài');
+  const n = Math.max(1, Math.min(40, parseInt(e.numQuestions) || 40));
+  const keys = {};
+  const codes = Object.keys(e.keys || {}).slice(0, 30);
+  if (!codes.length) throw new Error('Bài chưa có Key');
+  for (const c of codes) {
+    if (!/^[0-9a-z]{1,8}$/i.test(c)) continue;
+    keys[c] = (e.keys[c] || []).slice(0, 40).map(a => /^[ABCD]$/.test(a) ? a : '');
+  }
+  return {
+    name: String(e.name || 'Bài kiểm tra').slice(0, 120), className: String(e.className || '').slice(0, 60),
+    numQuestions: n, totalScore: Math.max(1, Math.min(1000, +e.totalScore || 10)), useCode: e.useCode !== false, keys,
+  };
+}
+export function send(res, status, obj) { res.setHeader('Cache-Control', 'no-store'); res.status(status).json(obj); }

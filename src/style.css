@@ -151,3 +151,12 @@ input.switch:checked { background: var(--ok); } input.switch:checked::after { tr
 .credit { text-align: center; padding: 18px 0 6px; display: flex; flex-direction: column; gap: 4px; }
 .credit-t { font-size: 12px; font-weight: 800; letter-spacing: 2px; color: var(--o); }
 .credit-c { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; color: var(--mut); }
+
+.big.ghost { background: #ffffff22; color: #fff; border-color: #ffffff66; }
+.codebox { font-size: 28px; letter-spacing: 8px; text-align: center; font-weight: 800; text-transform: uppercase; }
+.bigcode { display: flex; justify-content: center; gap: 6px; margin: 4px 0; }
+.bigcode span { width: 44px; height: 56px; border-radius: 12px; background: var(--o2); color: var(--o); font-size: 30px; font-weight: 900; display: grid; place-items: center; border: 2px solid #efc9d3; }
+.sharecard { background: #fff; border: 1px solid #efc9d3; border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px #0000000d; }
+.sharecard > div:first-child small { display: block; color: var(--mut); font-size: 12px; } .sharecard > div:first-child b { font-size: 26px; letter-spacing: 4px; color: var(--o); }
+.sharecard p { margin: 0; } .small { font-size: 13px; }
+.updbox { display: flex; flex-direction: column; gap: 8px; }

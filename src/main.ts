@@ -5,6 +5,7 @@ import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
 import { registerSW } from 'virtual:pwa-register';
+import { createShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
 
 registerSW({ immediate: true });
 navigator.storage?.persist?.();
@@ -51,7 +52,7 @@ async function pageHome() {
     <div class="hero-top"><img class="logo-img" src="logo-mark.png" alt=""><div class="brand"><small>PHẦN MỀM CHẤM TRẮC NGHIỆM</small><b>Uranus Scan</b></div><a href="#/settings" class="icon light">⚙︎</a></div>
     <p class="hello">${hello}, thầy/cô 👋</p>
     <div class="hero-kpi"><div><b>${list.length}</b><small>bài kiểm tra</small></div><div><b>${totalN}</b><small>phiếu đã chấm</small></div><div><b>${fmt(avg)}</b><small>điểm TB chung</small></div></div>
-    <button class="big white" id="new">＋ Bài kiểm tra mới</button>
+    <div class="row2"><button class="big white" id="new">＋ Bài mới</button><button class="big ghost" id="join">🔑 Nhập mã Key</button></div>
   </section>
   <main class="home">
     ${list.length ? `<h2 class="sec">Bài kiểm tra của tôi</h2>` : ''}
@@ -74,10 +75,38 @@ async function pageHome() {
     ${FOOTER}
   </main>`;
   $('#new').onclick = () => examForm();
+  $('#join').onclick = () => joinForm();
 }
 const FOOTER = `<footer class="credit"><div class="credit-c">© 2026 • Designed &amp; developed by Khoaanhh</div></footer>`;
 const keyName = (c: string) => c === KEY_ALL ? 'chung' : c;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
+
+function joinForm(prefill = '') {
+  const s = sheet(`<h2>Nhập mã Key</h2>
+    <p class="muted">Nhập mã 6 ký tự do giáo viên khác gửi. App sẽ tạo sẵn bài kiểm tra với đầy đủ đáp án, chỉ việc quét.</p>
+    <input id="j-code" class="codebox" maxlength="7" autocapitalize="characters" autocomplete="off" placeholder="VD: K7M2QX" value="${esc(prefill)}">
+    <button class="big primary" id="j-ok">Mở bài</button>`);
+  const inp = $<HTMLInputElement>('#j-code', s); setTimeout(() => inp.focus(), 50);
+  inp.oninput = () => { inp.value = normCode(inp.value); };
+  $('#j-ok', s).onclick = async () => {
+    const b = $<HTMLButtonElement>('#j-ok', s); b.disabled = true; b.textContent = 'Đang tải…';
+    try { const e = await joinByCode(inp.value); s.remove(); toast('Đã nhận Key: ' + e.name); go('#/e/' + e.id); }
+    catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = 'Mở bài'; }
+  };
+}
+
+function shareSheet(e: Exam) {
+  const code = e.share!.code, link = shareLink(code);
+  const msg = `Mã Key bài "${e.name}" trên Uranus Scan: ${code}\nMở link để nhận Key: ${link}`;
+  const s = sheet(`<h2>Chia sẻ Key</h2>
+    <p class="muted">Gửi mã này cho giáo viên cùng chấm đề. Họ bấm <b>“Nhập mã Key”</b> ở trang chủ, hoặc bấm vào link.</p>
+    <div class="bigcode">${code.split('').map(c => `<span>${c}</span>`).join('')}</div>
+    <div class="row2"><button class="big primary" id="sh-send">📤 Gửi mã</button><button class="big" id="sh-copy">📋 Sao chép</button></div>
+    <p class="muted small">Sửa Key sau này, người nhận sẽ được báo cập nhật khi mở app lúc có mạng.</p>`);
+  $('#sh-send', s).onclick = async () => { try { if (navigator.share) { await navigator.share({ title: 'Mã Key Uranus Scan', text: msg }); return; } } catch (err: any) { if (err?.name === 'AbortError') return; } await copy(msg); };
+  $('#sh-copy', s).onclick = () => copy(msg);
+}
+async function copy(t: string) { try { await navigator.clipboard.writeText(t); toast('Đã sao chép'); } catch { prompt('Sao chép nội dung này:', t); } }
 
 function examForm(e?: Exam) {
   const s = sheet(`<h2>${e ? 'Sửa bài kiểm tra' : 'Bài kiểm tra mới'}</h2>
@@ -97,7 +126,7 @@ function examForm(e?: Exam) {
     if (ex.useCode !== false && !useCode) { const ks = Object.keys(ex.keys); if (ks.length) ex.keys = { [KEY_ALL]: ex.keys[ks[0]] }; }
     if (ex.useCode === false && useCode && ex.keys[KEY_ALL]) ex.keys = {};
     ex.useCode = useCode;
-    await exams.put(ex); s.remove(); e ? route() : go('#/e/' + ex.id);
+    await exams.put(ex); s.remove(); if (e) syncShare(ex.id); e ? route() : go('#/e/' + ex.id);
   };
 }
 
@@ -113,6 +142,9 @@ async function pageExam(id: string) {
   <main>
     <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
+    ${e.share?.role === 'member' ? `<div class="sharecard"><div><small>Key nhận từ mã</small><b>${e.share.code}</b></div><button class="big primary" id="sh-sendres">📤 Gửi kết quả cho người tạo</button><p class="muted small" id="sh-info">${e.share.sentAt ? `Đã gửi ${e.share.sentCount} bài lúc ${new Date(e.share.sentAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}. Quét thêm thì bấm gửi lại.` : 'Chấm xong bấm gửi để người tạo gom về một bảng điểm chung.'}</p></div><div id="sh-upd"></div>`
+      : e.share?.role === 'owner' ? `<div class="sharecard"><div><small>Mã Key đã chia sẻ</small><b>${e.share.code}</b></div><div class="row2"><button class="big" id="sh-show">🔗 Gửi lại mã</button><button class="big primary" id="sh-gather">📥 Gom kết quả</button></div>${e.share.pending ? '<p class="warn small">Key vừa sửa chưa gửi lên được (mất mạng). App sẽ thử lại.</p>' : ''}</div>`
+      : codes.length ? `<button class="big" id="sh-create">🔗 Chia sẻ Key cho giáo viên khác</button>` : ''}
     <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
@@ -125,13 +157,35 @@ async function pageExam(id: string) {
     </div>
   </main>`;
   $('#edit').onclick = () => examForm(e);
+  $('#sh-create')?.addEventListener('click', async ev => {
+    const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang tạo mã…';
+    try { const f = await createShare(e); shareSheet(f); route(); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '🔗 Chia sẻ Key cho giáo viên khác'; }
+  });
+  $('#sh-show')?.addEventListener('click', () => shareSheet(e));
+  $('#sh-gather')?.addEventListener('click', async ev => {
+    const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang gom…';
+    try { const r = await gatherResults(e); toast(r.teachers ? `Đã gom ${r.added + r.updated} bài từ ${r.teachers} giáo viên` : 'Chưa có giáo viên nào gửi kết quả', 3500); route(); }
+    catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '📥 Gom kết quả'; }
+  });
+  $('#sh-sendres')?.addEventListener('click', async ev => {
+    let name = senderName();
+    if (!name) { name = (prompt('Tên của thầy/cô (để người tạo biết bài của ai):', '') || '').trim(); if (!name) return; senderName(name); }
+    const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang gửi…';
+    try { const n = await sendResults(e); toast(`Đã gửi ${n} bài cho người tạo`); route(); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '📤 Gửi kết quả cho người tạo'; }
+  });
+  if (e.share?.role === 'owner' && e.share.pending) syncShare(id);
+  if (e.share?.role === 'member') checkUpdate(e).then(u => {
+    const box = document.getElementById('sh-upd'); if (!u || !box) return;
+    box.innerHTML = `<div class="warn updbox">🔔 Người tạo vừa cập nhật Key. <button class="big primary" id="sh-apply">Áp dụng Key mới</button></div>`;
+    $('#sh-apply').onclick = async () => { await applyUpdate(e, u); toast('Đã cập nhật Key, điểm được chấm lại'); route(); };
+  });
   $<HTMLInputElement>('#code-use').onchange = async ev => {
     const on = (ev.target as HTMLInputElement).checked, fresh = (await exams.get(id))!;
     const ks = Object.keys(fresh.keys);
     if (!on && ks.length > 1 && !confirm(`Đang có ${ks.length} Key (mã ${ks.join(', ')}). Tắt mã đề sẽ chỉ giữ Key mã ${ks[0]} làm Key chung. Tiếp tục?`)) { (ev.target as HTMLInputElement).checked = true; return; }
     if (!on && ks.length) fresh.keys = { [KEY_ALL]: fresh.keys[ks[0]] };
     if (on && fresh.keys[KEY_ALL]) { toast('Hãy quét lại Key theo từng mã đề'); fresh.keys = {}; }
-    await exams.put({ ...fresh, useCode: on }); toast(on ? 'Đã bật: dùng mã đề' : 'Đã tắt: dùng chung 1 Key'); route();
+    await exams.put({ ...fresh, useCode: on }); syncShare(id); toast(on ? 'Đã bật: dùng mã đề' : 'Đã tắt: dùng chung 1 Key'); route();
   };
   $('#manual').onclick = () => keyEditor(e, '', new Array(e.numQuestions).fill(''));
   app.querySelectorAll<HTMLElement>('[data-code]').forEach(b => b.onclick = () => keyEditor(e, b.dataset.code!, e.keys[b.dataset.code!]));
@@ -184,7 +238,7 @@ function keyEditor(e: Exam, code: string, answers: string[], flags?: string[][],
     const kc = noCode ? KEY_ALL : c.padStart(3, '0');
     if (noCode) fresh.keys = {};
     fresh.keys[kc] = a.map(x => /^[ABCD]$/.test(x) ? x : '');
-    await exams.put(fresh); s.remove(); toast(noCode ? 'Đã lưu Key dùng chung' : `Đã lưu Key mã đề ${kc}`);
+    await exams.put(fresh); syncShare(fresh.id); s.remove(); toast(noCode ? 'Đã lưu Key dùng chung' : `Đã lưu Key mã đề ${kc}`);
     after ? after() : route();
   };
   return s;
@@ -361,6 +415,7 @@ async function pageScanDetail(sid: string) {
   app.innerHTML = header(s.sbd ? 'SBD ' + s.sbd : label(s), `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
   <main>
     <div class="lastcard static"><div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score" id="sc">${fmt(g.score)}</b></div><div><small>Key</small><b>${g.keyCode ? keyName(g.keyCode) : '—'}</b></div></div>
+    ${s.from ? `<p class="muted">📥 Bài do <b>${esc(s.from)}</b> chấm và gửi về</p>` : ''}
     ${g.notes.length ? `<p class="warn">⚠ ${esc(g.notes.join(' · '))}</p>` : ''}
     ${s.nameImage ? `<img class="nameimg" src="${URL.createObjectURL(s.nameImage)}" alt="Họ tên">` : ''}
     <label>Họ tên<input id="d-name" value="${esc(s.name ?? '')}" placeholder="Gõ tên học sinh (nếu cần)"></label>
@@ -510,6 +565,7 @@ async function route() {
     case 'rep': return pageReport(p[1]);
     case 'settings': return pageSettings();
     case 'debug': return pageDebug();
+    case 'join': { pageHome().then(() => joinForm(normCode(p[1] || ''))); return; }
     default: return pageHome();
   }
 }

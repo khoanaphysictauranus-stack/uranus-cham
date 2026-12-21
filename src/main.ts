@@ -159,7 +159,7 @@ async function pageExam(id: string) {
   $('#edit').onclick = () => examForm(e);
   $('#sh-create')?.addEventListener('click', async ev => {
     const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang tạo mã…';
-    try { const f = await createShare(e); shareSheet(f); route(); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '🔗 Chia sẻ Key cho giáo viên khác'; }
+    try { const f = await createShare(e); await route(); shareSheet(f); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '🔗 Chia sẻ Key cho giáo viên khác'; }
   });
   $('#sh-show')?.addEventListener('click', () => shareSheet(e));
   $('#sh-gather')?.addEventListener('click', async ev => {

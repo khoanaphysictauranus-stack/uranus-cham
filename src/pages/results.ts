@@ -6,13 +6,14 @@ import { beep, unlockAudio } from '../feedback';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from '../share';
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
+import { session } from '../auth';
 import { graderForm } from './staff';
 import { apiFetch, NetError, outbox } from '../net';
-import { saveBackup } from '../cloud';
 
 // Hoàn tất: tạo Excel + tóm tắt, gửi email về người chấm (máy chủ /api/send-report)
 export async function finishAndSend(e: Exam, g: Graded[]) {
   let gr = graders.get(e.grader);
+  if (!gr && session.user()) { const me = session.user()!; gr = graders.get(me.email) || { id: me.email, name: me.name, email: me.email }; await exams.put({ ...(await exams.get(e.id))!, grader: me.email }); }
   if (!gr) {
     const list = graders.all();
     if (!list.length) { toast('Chưa có người chấm. Hãy thêm người chấm trước'); graderForm(async x => { await exams.put({ ...(await exams.get(e.id))!, grader: x.id }); finishAndSend((await exams.get(e.id))!, g); }); return; }
@@ -40,7 +41,7 @@ export async function finishAndSend(e: Exam, g: Graded[]) {
 
 // Gửi báo cáo (không hỏi gì) — dùng cho nút Hoàn tất và cho hàng đợi gửi lại
 export async function sendReport(examId: string) {
-  const e = (await exams.get(examId))!; const gr = graders.get(e.grader);
+  const e = (await exams.get(examId))!; const me = session.user(); const gr = graders.get(e.grader) || (e.grader && me && e.grader === me.email ? { id: me.email, name: me.name, email: me.email } : undefined);
   if (!e || !gr) throw new NetError('Chưa chọn người chấm', false);
   const all = await scans.byExam(e.id), g = all.map(s => grade(e, s, all));
   const review = g.filter(needsReview).length;
@@ -56,11 +57,8 @@ export async function sendReport(examId: string) {
   };
   await apiFetch('api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { timeout: 45000 });
   await exams.put({ ...(await exams.get(e.id))!, sentMailAt: Date.now() });
-  // Sao lưu lên kho (không chặn việc gửi email; lỗi mạng thì xếp hàng làm sau)
-  await saveBackup(e.id).catch(err => { if (err instanceof NetError && err.retryable) outbox.add('backup', e.id); });
 }
 outbox.on('report', id => sendReport(id));
-outbox.on('backup', id => saveBackup(id));
 
 /* ============ Bảng điểm ============ */
 export async function pageResults(id: string) {
@@ -76,7 +74,7 @@ export async function pageResults(id: string) {
     <div class="kpis"><div><b>${g.length}</b><small>bài</small></div><div><b>${fmt(sc.reduce((a, b) => a + b, 0) / (sc.length || 1))}</b><small>điểm TB</small></div><div class="${nrv ? 'warnk' : ''}"><b>${nrv}</b><small>cần xem lại</small></div></div>
     <button class="big primary" id="finish">✅ Hoàn tất & gửi email</button>
     ${outbox.has('report', e.id) ? `<p class="warn small center">⏳ Báo cáo đang chờ mạng để tự gửi</p>` : ''}
-    ${e.sentMailAt ? `<p class="muted small center">Đã gửi báo cáo lúc ${new Date(e.sentMailAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${graders.get(e.grader) ? ' tới ' + esc(graders.get(e.grader)!.email) : ''}${e.backupAt ? ' · ☁ đã sao lưu lên kho' : ''}</p>` : ''}
+    ${e.sentMailAt ? `<p class="muted small center">Đã gửi báo cáo lúc ${new Date(e.sentMailAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${graders.get(e.grader) ? ' tới ' + esc(graders.get(e.grader)!.email) : ''}</p>` : ''}
     <div class="row2"><button class="big" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
     <table class="tbl"><thead><tr><th>SBD</th>${e.useCode === false ? '' : '<th>Mã</th>'}<th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>

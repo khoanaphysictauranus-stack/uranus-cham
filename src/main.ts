@@ -1,6 +1,6 @@
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { nav } from './ui';
+import { nav, go } from './ui';
 import { setCtx } from './errors';
 import { pageHome, joinGate, joinForm } from './pages/home';
 import { pageExam } from './pages/exam';
@@ -9,6 +9,9 @@ import { pageResults, pageScanDetail } from './pages/results';
 import { pageReport } from './pages/report';
 import { pageSettings, pageDebug } from './pages/settings';
 import { normCode } from './share';
+import { pageLogin } from './pages/login';
+import { session } from './auth';
+import { startSync, syncState } from './sync';
 
 import { outbox } from './net';
 import { toast } from './ui';
@@ -43,6 +46,8 @@ async function route() {
   document.querySelectorAll('.sheet-wrap').forEach(s => s.remove());
   const p = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);
+  if (!session.get()) return pageLogin(p[0] === 'login' ? '#/' : location.hash || '#/');
+  if (p[0] === 'login') { go('#/'); return; }
   switch (p[0]) {
     case 'e': return pageExam(p[1]);
     case 'scan': return pageScan(p[1], p[2] === 'key' ? 'key' : 'sheet');
@@ -56,5 +61,13 @@ async function route() {
   }
 }
 nav.route = route;
+// Có thay đổi từ máy khác: vẽ lại màn hình (trừ khi đang quét hoặc đang mở bảng sửa)
+let refreshLater = false;
+syncState.onRemoteChange = () => {
+  if (location.hash.startsWith('#/scan') || document.querySelector('.sheet-wrap') || document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT') { refreshLater = true; return; }
+  route();
+};
+window.addEventListener('hashchange', () => { refreshLater = false; });
+if (session.get()) startSync();
 window.addEventListener('hashchange', route);
 route();

@@ -106,3 +106,26 @@ ${e.stack ? `<pre style="background:#fbf2f4;padding:10px;border-radius:8px;font-
 <p style="color:#8a7079;font-size:12px">Cùng một lỗi chỉ báo 1 lần mỗi ngày, tối đa 10 thư lỗi/ngày. Tổng hợp đầy đủ có trong báo cáo 8:00 sáng.</p></div></div>`).catch(() => false);
   return { emailed: ok };
 }
+
+// ===== Cơ sở dữ liệu dùng chung (Upstash Redis) + đăng nhập =====
+import { Redis } from '@upstash/redis';
+let _redis;
+export function redis() {
+  if (_redis) return _redis;
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) throw new Error('Chưa kết nối cơ sở dữ liệu (Upstash Redis)');
+  return (_redis = new Redis({ url, token }));
+}
+export const setRedisForTest = r => { _redis = r; };
+export const normEmail = e => String(e || '').trim().toLowerCase();
+export const isAdminEmail = e => !!e && normEmail(e) === normEmail(adminEmail());
+// Người dùng đang đăng nhập (từ header Authorization: Bearer <token>), null nếu chưa/hết hạn hoặc đã bị xoá khỏi nhân sự
+export async function currentUser(req) {
+  const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!tok || tok.length < 20) return null;
+  const email = await redis().get('sess:' + hash(tok));
+  if (!email) return null;
+  if (isAdminEmail(email)) return { email, name: (await redis().hget('staff', email))?.name || 'Quản trị', role: 'admin' };
+  const st = await redis().hget('staff', email);
+  return st ? { email, name: st.name, role: 'staff' } : null;
+}

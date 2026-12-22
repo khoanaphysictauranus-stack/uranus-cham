@@ -101,26 +101,3 @@ describe('Tiết kiệm hạn mức kho', () => {
   });
 });
 
-describe('Sao lưu lên kho', () => {
-  it('lưu theo email, khôi phục cần mã gửi về email, chặn đoán mã', async () => {
-    const email = 'co.lan@gmail.com';
-    const sv = await call('backup', 'POST', { action: 'save', email, name: 'Cô Lan', exam: { id: 'exam1', name: 'Bài 1' }, scans: [{ id: 's1', sbd: '1', image: 'xxx' }, { id: 's2', sbd: '2' }] });
-    expect(sv.j.count).toBe(2);
-    expect((await call('backup', 'POST', { action: 'list', email, code: '000000' })).c).toBe(400); // chưa xin mã
-    expect((await call('backup', 'POST', { action: 'otp', email })).c).toBe(200);
-    const code = sent[sent.length - 1].subject.match(/(\d{6})/)[1]; expect(sent[sent.length - 1].to).toBe(email);
-    const wrong = code === '111111' ? '222222' : '111111';
-    expect((await call('backup', 'POST', { action: 'list', email, code: wrong })).c).toBe(403);
-    const ok = await call('backup', 'POST', { action: 'list', email, code });
-    expect(ok.c).toBe(200); expect(ok.j.backups[0].exam.name).toBe('Bài 1'); expect(ok.j.backups[0].scans[0]).not.toHaveProperty('image');
-    expect((await call('backup', 'POST', { action: 'list', email, code })).c).toBe(400); // mã chỉ dùng 1 lần
-    // email khác không thấy dữ liệu của cô Lan
-    await call('backup', 'POST', { action: 'otp', email: 'nguoi.khac@gmail.com' });
-    const c2 = sent[sent.length - 1].subject.match(/(\d{6})/)[1];
-    expect((await call('backup', 'POST', { action: 'list', email: 'nguoi.khac@gmail.com', code: c2 })).j.backups).toEqual([]);
-  });
-  it('tối đa 3 lần gửi mã mỗi giờ', async () => {
-    for (let i = 0; i < 3; i++) expect((await call('backup', 'POST', { action: 'otp', email: 'a@b.com' })).c).toBe(200);
-    expect((await call('backup', 'POST', { action: 'otp', email: 'a@b.com' })).c).toBe(429);
-  });
-});

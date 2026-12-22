@@ -1,6 +1,7 @@
 // Tự báo lỗi về email quản trị + ngữ cảnh người đang dùng
 import { graders, type Exam } from './db';
 import { senderName } from './share';
+import { session } from './auth';
 // ===== Tự báo lỗi về email quản trị (lọc trùng trong phiên, bỏ qua lỗi vô hại) =====
 const reported = new Set<string>();
 // Ai đang dùng + đang ở bài nào (để thư báo lỗi ghi rõ người bị lỗi)
@@ -8,8 +9,8 @@ let ctx: { user?: string; email?: string; exam?: string } = {};
 export function setCtx(e?: Exam) {
   const g = e ? graders.get(e.grader) : undefined;
   if (g) { try { localStorage.setItem('last-grader', g.id); } catch { } }
-  const last = g || graders.get((() => { try { return localStorage.getItem('last-grader') || undefined; } catch { return undefined; } })());
-  ctx = { user: last?.name || senderName() || '', email: last?.email || '', exam: e?.name || '' };
+  const me = session.user();
+  ctx = { user: me?.name || g?.name || senderName() || '', email: me?.email || g?.email || '', exam: e?.name || '' };
 }
 const SCREENS: Record<string, string> = { '': 'Trang chủ', e: 'Trang bài kiểm tra', scan: 'Màn hình quét', r: 'Bảng điểm', s: 'Chi tiết một bài', rep: 'Biên bản báo cáo', settings: 'Cài đặt', debug: 'Kiểm tra nhận diện', join: 'Nhập mã Key' };
 const screenName = () => { const p = location.hash.replace(/^#\/?/, '').split('/'); return (p[0] === 'scan' ? (p[2] === 'key' ? 'Màn hình quét Key' : 'Màn hình quét bài') : SCREENS[p[0]] || location.hash) || 'Trang chủ'; };

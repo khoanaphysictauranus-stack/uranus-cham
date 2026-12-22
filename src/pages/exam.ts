@@ -6,6 +6,7 @@ import { beep, unlockAudio } from '../feedback';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from '../share';
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
+import { session } from '../auth';
 import { examForm } from './home';
 import { graderForm, pickGrader } from './staff';
 import { NetError, outbox } from '../net';
@@ -40,7 +41,7 @@ export async function pageExam(id: string) {
       : e.share?.role === 'owner' ? `<div class="sharecard"><div><small>Mã Key đã chia sẻ</small><b>${e.share.code}</b></div><div class="row2"><button class="big" id="sh-show">🔗 Gửi lại mã</button><button class="big primary" id="sh-gather">📥 Gom kết quả</button></div><button class="link danger" id="sh-stop">Ngừng chia sẻ và xoá mã khỏi máy chủ</button>${e.share.pending ? '<p class="warn small">Key vừa sửa chưa gửi lên được (mất mạng). App sẽ thử lại.</p>' : ''}</div>`
       : codes.length ? `<button class="big" id="sh-create">🔗 Chia sẻ Key cho giáo viên khác</button>` : ''}
     <label class="card-row grader-row"><span><b>Người chấm</b><small>${graders.get(e.grader)?.email ? 'Báo cáo sẽ gửi về ' + esc(graders.get(e.grader)!.email) : 'Chọn người chấm để nhận email kết quả'}</small></span>
-      <select id="grader-sel"><option value="">— Chọn —</option>${graders.all().map(gr => `<option value="${gr.id}" ${gr.id === e.grader ? 'selected' : ''}>${esc(gr.name)}</option>`).join('')}<option value="__add">＋ Thêm người chấm…</option></select></label>
+      <select id="grader-sel"><option value="">— Chọn —</option>${graders.all().map(gr => `<option value="${gr.id}" ${gr.id === e.grader ? 'selected' : ''}>${esc(gr.name)}</option>`).join('')}${session.isAdmin() ? '<option value="__add">＋ Thêm người chấm…</option>' : ''}</select></label>
     <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>

@@ -160,3 +160,9 @@ input.switch:checked { background: var(--ok); } input.switch:checked::after { tr
 .sharecard > div:first-child small { display: block; color: var(--mut); font-size: 12px; } .sharecard > div:first-child b { font-size: 26px; letter-spacing: 4px; color: var(--o); }
 .sharecard p { margin: 0; } .small { font-size: 13px; }
 .updbox { display: flex; flex-direction: column; gap: 8px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chipbtn { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 8px 14px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.chipbtn.on { background: var(--o); border-color: var(--o); color: #fff; }
+.printonly { display: none; }
+@media print { .qtab[hidden] { display: block !important; } .printonly { display: block; margin: 12px 0 4px; } }

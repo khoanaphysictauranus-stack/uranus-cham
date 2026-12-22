@@ -84,8 +84,21 @@ export const discLabel = (d: number) => d >= 0.4 ? 'Tốt' : d >= 0.2 ? 'Khá' :
 const pc = (x: number) => Math.round(x * 100) + '%';
 const list = (a: number[]) => a.map(x => 'câu ' + x).join(', ').replace(/^câu/, 'Câu');
 
+// Đề nhiều mã đề có Key khác nhau (thường là đảo câu): phân tích từng câu phải tách theo mã đề
+export interface CodeGroup { code: string; st: Stats }
+export function perCode(exam: Exam, graded: Graded[]): CodeGroup[] | null {
+  const ks = Object.entries(exam.keys);
+  if (exam.useCode === false || ks.length < 2 || new Set(ks.map(([, v]) => v.join())).size < 2) return null;
+  const out: CodeGroup[] = [];
+  for (const [code] of ks.sort((a, b) => a[0].localeCompare(b[0]))) {
+    const st = stats(exam, graded.filter(g => g.keyCode === code));
+    if (st) out.push({ code, st });
+  }
+  return out.length ? out : null;
+}
+
 // Sinh lời nhận xét theo quy tắc (chạy offline)
-export function comments(s: Stats): string {
+export function comments(s: Stats, groups?: CodeGroup[] | null): string {
   const out: string[] = [];
   const lvl = s.mean >= 8 ? 'tốt' : s.mean >= 6.5 ? 'khá' : s.mean >= 5 ? 'trung bình' : 'chưa đạt yêu cầu';
   out.push(`1. Kết quả chung: ${s.n} bài, điểm trung bình ${fmt(s.mean)}, trung vị ${fmt(s.median)}; kết quả chung ở mức ${lvl}. Tỉ lệ đạt từ 5 điểm trở lên là ${pc(s.passRate)}.`);
@@ -93,17 +106,26 @@ export function comments(s: Stats): string {
   out.push(`2. Phân loại: Giỏi ${b['Giỏi']} (${pc(b['Giỏi'] / s.n)}), Khá ${b['Khá']} (${pc(b['Khá'] / s.n)}), Trung bình ${b['Trung bình']} (${pc(b['Trung bình'] / s.n)}), Yếu ${b['Yếu']} (${pc(b['Yếu'] / s.n)}).`);
   out.push(`3. Độ phân hoá: điểm cao nhất ${fmt(s.max)}, thấp nhất ${fmt(s.min)}, độ lệch chuẩn ${fmt(s.sd)}. ` +
     (s.sd < 1 ? 'Điểm khá đồng đều giữa các học sinh.' : s.sd > 2 ? 'Chênh lệch trình độ giữa các học sinh khá lớn, nên chia nhóm để phụ đạo và bồi dưỡng.' : 'Mức chênh lệch giữa các học sinh ở mức bình thường.'));
-  const hard = s.q.filter(q => q.pCorrect < 0.4).sort((a, b) => a.pCorrect - b.pCorrect);
-  const easy = s.q.filter(q => q.pCorrect >= 0.85);
+  // câu hỏi: gộp nếu 1 Key, tách theo mã đề nếu các mã có Key khác nhau
+  const qs = groups ? groups.flatMap(g => g.st.q.map(q => ({ ...q, code: g.code, n: g.st.n }))) : s.q.map(q => ({ ...q, code: '', n: s.n }));
+  const nm = (q: { q: number; code: string }) => q.code ? `câu ${q.q} (mã ${q.code})` : `câu ${q.q}`;
+  const names = (a: { q: number; code: string }[]) => { const t = a.map(nm).join(', '); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const hard = qs.filter(q => q.pCorrect < 0.4).sort((a, b) => a.pCorrect - b.pCorrect);
+  const easy = qs.filter(q => q.pCorrect >= 0.85);
+  if (groups) out.push(`   Đề có ${groups.length} mã đề với đáp án khác nhau nên phần phân tích câu hỏi dưới đây tính riêng theo từng mã đề.`);
   if (hard.length) {
-    out.push(`4. Kiến thức cần củng cố: ${list(hard.slice(0, 8).map(q => q.q))} có tỉ lệ làm đúng dưới 40%. Cần chữa kỹ và ôn lại nội dung liên quan.`);
+    out.push(`4. Kiến thức cần củng cố: ${names(hard.slice(0, 8))} có tỉ lệ làm đúng dưới 40%. Cần chữa kỹ và ôn lại nội dung liên quan.`);
     const trap = hard.filter(q => q.topWrong && q.topWrongP >= 0.3).slice(0, 4);
-    if (trap.length) out.push(`   Nhiều học sinh cùng chọn một phương án sai: ` + trap.map(q => `câu ${q.q} có ${pc(q.topWrongP)} chọn ${q.topWrong} (đáp án ${q.key})`).join('; ') + '. Đây có thể là lỗi hiểu sai phổ biến, nên phân tích riêng khi chữa bài.');
+    if (trap.length) out.push(`   Nhiều học sinh cùng chọn một phương án sai: ` + trap.map(q => `${nm(q)} có ${pc(q.topWrongP)} chọn ${q.topWrong} (đáp án ${q.key})`).join('; ') + '. Đây có thể là lỗi hiểu sai phổ biến, nên phân tích riêng khi chữa bài.');
   } else out.push('4. Không có câu nào dưới 40% học sinh làm đúng, nghĩa là học sinh nắm được phần lớn kiến thức trong đề.');
-  if (easy.length) out.push(`5. Phần nắm vững: ${easy.length} câu có từ 85% học sinh làm đúng (${list(easy.slice(0, 10).map(q => q.q))}${easy.length > 10 ? '…' : ''}).`);
-  const bad = s.q.filter(q => q.disc < 0 && s.n >= 10);
-  if (bad.length) out.push(`6. Lưu ý về đề: ${list(bad.map(q => q.q))} có độ phân biệt âm (nhóm điểm cao làm sai nhiều hơn nhóm điểm thấp). Nên kiểm tra lại đáp án hoặc cách ra đề của các câu này.`);
-  if (s.n >= 10) out.push(`7. Độ tin cậy của đề (KR-20) là ${fmt(s.kr20)}: ` + (s.kr20 >= 0.7 ? 'đề có độ tin cậy tốt.' : s.kr20 >= 0.5 ? 'chấp nhận được.' : 'còn thấp, nên tăng số câu có độ phân biệt tốt.'));
+  if (easy.length) out.push(`5. Phần nắm vững: ${easy.length} câu có từ 85% học sinh làm đúng (${names(easy.slice(0, 10))}${easy.length > 10 ? '…' : ''}).`);
+  const bad = qs.filter(q => q.disc < 0 && q.n >= 10);
+  if (bad.length) out.push(`6. Lưu ý về đề: ${names(bad)} có độ phân biệt âm (nhóm điểm cao làm sai nhiều hơn nhóm điểm thấp). Nên kiểm tra lại đáp án hoặc cách ra đề của các câu này.`);
+  const relSrc = groups ? groups.filter(g => g.st.n >= 10) : s.n >= 10 ? [{ code: '', st: s }] : [];
+  if (relSrc.length) {
+    const kr = relSrc.reduce((a, g) => a + g.st.kr20 * g.st.n, 0) / relSrc.reduce((a, g) => a + g.st.n, 0);
+    out.push(`7. Độ tin cậy của đề (KR-20) là ${fmt(kr)}: ` + (kr >= 0.7 ? 'đề có độ tin cậy tốt.' : kr >= 0.5 ? 'chấp nhận được.' : 'còn thấp, nên tăng số câu có độ phân biệt tốt.'));
+  }
   if (s.low.length) out.push(`8. Học sinh dưới 5 điểm cần quan tâm, phụ đạo: ${s.low.length} em (${s.low.map(x => label(x.scan)).join(', ')}).`);
   return out.join('\n');
 }

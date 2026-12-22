@@ -1,6 +1,6 @@
 // POST {code, device, sender, scans[]}  -> giáo viên khác gửi kết quả (không có ảnh)
 // GET  ?code=&token=                     -> người tạo gom kết quả: [{device, sender, at, scans}]
-import { normCode, validCode, hash, latestKey, readJson, send, PUT_OPTS } from './_lib.js';
+import { normCode, validCode, hash, latestKey, readJson, send, PUT_OPTS, sameOrigin, tooBig } from './_lib.js';
 import { put, list } from '@vercel/blob';
 
 const clean = s => ({
@@ -14,6 +14,8 @@ const clean = s => ({
 export default async function handler(req, res) {
   try {
     if (req.method === 'POST') {
+      if (!sameOrigin(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });
+      if (tooBig(req, 400000)) return send(res, 413, { error: 'Dữ liệu quá lớn' });
       const code = normCode(req.body?.code), device = String(req.body?.device || '').replace(/[^a-z0-9]/gi, '').slice(0, 24);
       if (!validCode(code) || !device) return send(res, 400, { error: 'Thiếu mã hoặc thiết bị' });
       if (!(await latestKey(code))) return send(res, 404, { error: 'Không tìm thấy mã này' });

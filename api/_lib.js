@@ -1,5 +1,6 @@
 // Tiện ích chung cho API mã Key (Vercel Blob). File bắt đầu bằng "_" không thành endpoint.
-import { put, list, get } from '@vercel/blob';
+import { put, list, get, del } from '@vercel/blob';
+export { del };
 import crypto from 'node:crypto';
 
 export const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // bỏ chữ dễ nhầm: I L O 0 1
@@ -41,3 +42,20 @@ export function cleanExam(e) {
   };
 }
 export function send(res, status, obj) { res.setHeader('Cache-Control', 'no-store'); res.status(status).json(obj); }
+
+// Chỉ nhận yêu cầu GHI từ chính trang Uranus Scan (chặn trang lạ gửi hàng loạt)
+export function sameOrigin(req) {
+  const host = req.headers['x-forwarded-host'] || req.headers.host || '';
+  const src = req.headers.origin || req.headers.referer || '';
+  try { return !!src && new URL(src).host === host; } catch { return false; }
+}
+export function tooBig(req, max) { try { return JSON.stringify(req.body || {}).length > max; } catch { return true; } }
+// Xoá toàn bộ dữ liệu của một mã
+export async function deleteCode(code) {
+  let n = 0;
+  for (const prefix of [`keys/${code}/`, `results/${code}/`]) {
+    let cursor;
+    do { const r = await list({ prefix, cursor }); if (r.blobs.length) { await del(r.blobs.map(b => b.url)); n += r.blobs.length; } cursor = r.hasMore ? r.cursor : undefined; } while (cursor);
+  }
+  return n;
+}

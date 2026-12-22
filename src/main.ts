@@ -1,11 +1,11 @@
 import './style.css';
 import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
-import { grade, needsReview, fmt, stats, comments, difficulty, discLabel, band, label, bySbd, BANDS, KEY_ALL, type Graded } from './grading';
+import { grade, needsReview, fmt, stats, comments, perCode, difficulty, discLabel, band, label, bySbd, BANDS, KEY_ALL, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
 import { exportExcel } from './export';
 import { registerSW } from 'virtual:pwa-register';
-import { createShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
+import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
 
 registerSW({ immediate: true });
 navigator.storage?.persist?.();
@@ -81,6 +81,23 @@ const FOOTER = `<footer class="credit"><div class="credit-c">© 2026 • Designe
 const keyName = (c: string) => c === KEY_ALL ? 'chung' : c;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone;
 
+// Mở link mã Key ngoài app đã cài: trên iPhone, app trên màn hình chính có dữ liệu riêng với Safari/Zalo
+function joinGate(code: string): boolean {
+  const ua = navigator.userAgent;
+  const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const inApp = /Zalo|FBAN|FBAV|Instagram|Line\/|Messenger|TikTok/i.test(ua);
+  if (isStandalone() || (!ios && !inApp)) return false;
+  const s = sheet(`<h2>Nhận mã Key</h2>
+    <div class="bigcode">${code.split('').map(c => `<span>${c}</span>`).join('')}</div>
+    <p><b>Thầy/cô đã cài Uranus Scan ra màn hình chính?</b> Hãy mở app đó, bấm <b>“🔑 Nhập mã Key”</b> rồi gõ mã trên.${ios ? ' Trên iPhone, app ở màn hình chính không dùng chung dữ liệu với trình duyệt, nên nhận Key ở đây sẽ không thấy trong app.' : ''}</p>
+    ${inApp ? '<p class="warn small">Đang mở trong trình duyệt của Zalo/Facebook: camera có thể không dùng được. Hãy mở bằng Safari hoặc Chrome (nút ⋯ → Mở bằng trình duyệt).</p>' : ''}
+    <button class="big primary" id="jg-copy">📋 Sao chép mã ${code}</button>
+    <button class="big" id="jg-here">Chưa cài app: nhận Key tại đây</button>`);
+  $('#jg-copy', s).onclick = () => copy(code);
+  $('#jg-here', s).onclick = () => { s.remove(); joinForm(code); };
+  return true;
+}
+
 function joinForm(prefill = '') {
   const s = sheet(`<h2>Nhập mã Key</h2>
     <p class="muted">Nhập mã 6 ký tự do giáo viên khác gửi. App sẽ tạo sẵn bài kiểm tra với đầy đủ đáp án, chỉ việc quét.</p>
@@ -97,7 +114,7 @@ function joinForm(prefill = '') {
 
 function shareSheet(e: Exam) {
   const code = e.share!.code, link = shareLink(code);
-  const msg = `Mã Key bài "${e.name}" trên Uranus Scan: ${code}\nMở link để nhận Key: ${link}`;
+  const msg = `🔑 Mã Key: ${code}\nBài: ${e.name}\nCách nhận: mở app Uranus Scan → bấm “Nhập mã Key” → gõ ${code}.\nChưa có app? Mở link: ${link}`;
   const s = sheet(`<h2>Chia sẻ Key</h2>
     <p class="muted">Gửi mã này cho giáo viên cùng chấm đề. Họ bấm <b>“Nhập mã Key”</b> ở trang chủ, hoặc bấm vào link.</p>
     <div class="bigcode">${code.split('').map(c => `<span>${c}</span>`).join('')}</div>
@@ -143,7 +160,7 @@ async function pageExam(id: string) {
     <div class="kpis"><div><b>${all.length}</b><small>bài đã quét</small></div><div><b>${fmt(mean)}</b><small>điểm TB</small></div><div><b>${sc.length ? fmt(Math.max(...sc)) : '—'}</b><small>cao nhất</small></div></div>
     <p class="muted center">${e.numQuestions} câu · thang ${fmt(e.totalScore)} điểm${e.className ? ' · Lớp ' + esc(e.className) : ''}</p>
     ${e.share?.role === 'member' ? `<div class="sharecard"><div><small>Key nhận từ mã</small><b>${e.share.code}</b></div><button class="big primary" id="sh-sendres">📤 Gửi kết quả cho người tạo</button><p class="muted small" id="sh-info">${e.share.sentAt ? `Đã gửi ${e.share.sentCount} bài lúc ${new Date(e.share.sentAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}. Quét thêm thì bấm gửi lại.` : 'Chấm xong bấm gửi để người tạo gom về một bảng điểm chung.'}</p></div><div id="sh-upd"></div>`
-      : e.share?.role === 'owner' ? `<div class="sharecard"><div><small>Mã Key đã chia sẻ</small><b>${e.share.code}</b></div><div class="row2"><button class="big" id="sh-show">🔗 Gửi lại mã</button><button class="big primary" id="sh-gather">📥 Gom kết quả</button></div>${e.share.pending ? '<p class="warn small">Key vừa sửa chưa gửi lên được (mất mạng). App sẽ thử lại.</p>' : ''}</div>`
+      : e.share?.role === 'owner' ? `<div class="sharecard"><div><small>Mã Key đã chia sẻ</small><b>${e.share.code}</b></div><div class="row2"><button class="big" id="sh-show">🔗 Gửi lại mã</button><button class="big primary" id="sh-gather">📥 Gom kết quả</button></div><button class="link danger" id="sh-stop">Ngừng chia sẻ và xoá mã khỏi máy chủ</button>${e.share.pending ? '<p class="warn small">Key vừa sửa chưa gửi lên được (mất mạng). App sẽ thử lại.</p>' : ''}</div>`
       : codes.length ? `<button class="big" id="sh-create">🔗 Chia sẻ Key cho giáo viên khác</button>` : ''}
     <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
@@ -162,6 +179,10 @@ async function pageExam(id: string) {
     try { const f = await createShare(e); await route(); shareSheet(f); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '🔗 Chia sẻ Key cho giáo viên khác'; }
   });
   $('#sh-show')?.addEventListener('click', () => shareSheet(e));
+  $('#sh-stop')?.addEventListener('click', async () => {
+    if (!confirm(`Ngừng chia sẻ mã ${e.share!.code}? Mã sẽ không dùng được nữa và kết quả các giáo viên khác đã gửi (chưa gom) sẽ bị xoá. Bài đã gom về máy này vẫn giữ nguyên.`)) return;
+    try { await stopShare(e); toast('Đã ngừng chia sẻ'); route(); } catch (err: any) { toast(err.message, 3500); }
+  });
   $('#sh-gather')?.addEventListener('click', async ev => {
     const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang gom…';
     try { const r = await gatherResults(e); toast(r.teachers ? `Đã gom ${r.added + r.updated} bài từ ${r.teachers} giáo viên` : 'Chưa có giáo viên nào gửi kết quả', 3500); route(); }
@@ -263,7 +284,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   </div>`;
   const v = $<HTMLVideoElement>('#v'), ov = $<HTMLCanvasElement>('#ov'), st = $('#st');
   let stream: MediaStream | null = null, alive = true, busy = false, paused = false;
-  let stableN = 0, lastC: any = null, waitRemoval = false, missN = 0;
+  let stableN = 0, lastC: any = null, waitRemoval = false, missN = 0, lastDetect = 0;
   const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true })!;
   const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true })!;
 
@@ -311,7 +332,8 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
   async function loop() {
     while (alive) {
       await new Promise(r => requestAnimationFrame(r));
-      if (busy || paused || !v.videoWidth) continue;
+      if (busy || paused || !v.videoWidth || document.querySelector('.sheet-wrap')) continue;
+      const now = performance.now(); if (now - lastDetect < 100) continue; lastDetect = now; // ~10 lần/giây: đỡ nóng máy, tốn pin
       busy = true;
       const vw = v.videoWidth, vh = v.videoHeight, k = 480 / Math.min(vw, vh);
       small.width = Math.round(vw * k); small.height = Math.round(vh * k);
@@ -363,20 +385,39 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
     const prev = await scans.byExam(id);
     const same = prev.find(p => p.sbd === r.sbd && p.code === r.code && p.answers.join() === r.answers.join());
     if (same) { beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
+    const dupe = r.sbd && !r.sbd.includes('?') ? prev.find(p => p.sbd === r.sbd) : undefined;
+    let replaceId: string | undefined;
+    if (dupe) {
+      beep('dup'); paused = true;
+      const old = grade(e, dupe, prev);
+      const choice = await new Promise<'replace' | 'keep' | 'skip'>(res => {
+        const sh = sheet(`<h2>SBD ${esc(r.sbd)} đã có</h2><p>Bài cũ: <b>${fmt(old.score)} điểm</b>${old.key ? ` (${old.correct}/${e.numQuestions} câu)` : ''}, quét lúc ${new Date(dupe.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}.</p>
+          <button class="big primary" id="dp-r">Thay bài cũ bằng bài vừa quét</button><button class="big" id="dp-k">Giữ cả hai (khác học sinh)</button><button class="link" id="dp-s">Bỏ qua bài vừa quét</button>`);
+        const done = (v: 'replace' | 'keep' | 'skip') => { sh.remove(); res(v); };
+        $('#dp-r', sh).onclick = () => done('replace'); $('#dp-k', sh).onclick = () => done('keep'); $('#dp-s', sh).onclick = () => done('skip');
+        sh.addEventListener('click', ev => { if (ev.target === sh) res('skip'); });
+      });
+      paused = false;
+      if (choice === 'skip') { st.textContent = 'Đã bỏ qua. Đưa phiếu tiếp theo vào'; return; }
+      if (choice === 'replace') replaceId = dupe.id;
+    }
     const warnings = r.digitIssues as string[];
     const dbl: Record<number, string> = {};
     r.answers.forEach((a: string, q: number) => { if (a === '*') dbl[q] = 'ABCD'.split('').filter((_, k) => r.fills[q][k] >= r.threshold).join(''); });
     const no = prev.reduce((m, p) => Math.max(m, p.no ?? 0), 0) + 1;
     const s: Scan = { id: uid(), examId: id, no, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, dbl, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
-    await scans.put(s); count++;
+    if (replaceId) { const o = prev.find(p => p.id === replaceId)!; s.id = o.id; s.no = o.no; s.name = o.name; await scans.put(s); }
+    else { await scans.put(s); count++; }
+    if (replaceId) prev.splice(prev.findIndex(p => p.id === replaceId), 1);
     const g = grade(e, s, [...prev, s]);
     beep(needsReview(g) ? 'warn' : 'ok');
-    $('#cnt').textContent = count + ' bài';
+    const cntEl = document.getElementById('cnt'); if (cntEl) cntEl.textContent = count + ' bài';
     showLast(g);
   }
   function showLast(g: Graded, msg = '') {
     const rv = needsReview(g);
-    $('#last').innerHTML = `<a href="#/s/${g.scan.id}" class="lastcard ${rv ? 'rv' : ''}">
+    const lastEl = document.getElementById('last'); if (!lastEl) return;
+    lastEl.innerHTML = `<a href="#/s/${g.scan.id}" class="lastcard ${rv ? 'rv' : ''}">
       <div><small>${g.scan.sbd ? 'SBD' : 'Không SBD'}</small><b>${esc(label(g.scan))}</b></div>${e.useCode === false ? '' : `<div><small>Mã đề</small><b>${esc(g.scan.code)}</b></div>`}
       <div><small>Đúng</small><b>${g.key ? g.correct + '/' + e.numQuestions : '—'}</b></div><div><small>Điểm</small><b class="score">${fmt(g.score)}</b></div>
       ${msg || g.notes.length ? `<p>${esc(msg || g.notes.join(' · '))}</p>` : ''}</a>`;
@@ -461,10 +502,11 @@ async function pageReport(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all));
   const st = stats(e, g);
+  const groups = st ? perCode(e, g) : null;
   if (!st) { app.innerHTML = header('Biên bản', `#/r/${id}`) + '<main><p class="muted center">Chưa có bài nào chấm được điểm.</p></main>'; return; }
   const sig = `${st.n}|${st.mean.toFixed(3)}`;
   const stale = !!e.note && e.noteSig !== sig;
-  const note = e.note && !stale ? e.note : comments(st);
+  const note = e.note && !stale ? e.note : comments(st, groups);
   const maxH = Math.max(...st.hist, 1);
   app.innerHTML = header('Biên bản báo cáo', `#/r/${id}`, `<button class="icon" id="print">🖨</button>`) + `
   <main class="report">
@@ -483,18 +525,23 @@ async function pageReport(id: string) {
     ${stale ? '<p class="warn noprint">Số liệu đã thay đổi (thêm bài hoặc sửa điểm) nên nhận xét được viết lại theo số liệu mới.</p>' : ''}
     <textarea id="note" rows="12">${esc(note)}</textarea>
     <div class="noprint row2"><button class="big" id="regen">↻ Tạo lại nhận xét</button><button class="big primary" id="xl">⬇ Excel</button></div>
-    <h3>Phân tích từng câu</h3>
-    <table class="tbl small"><thead><tr><th>Câu</th><th>ĐA</th><th>% đúng</th><th>Độ khó</th><th>Phân biệt</th><th>Hay chọn sai</th></tr></thead><tbody>
-    ${st.q.map(q => `<tr class="${q.pCorrect < 0.4 ? 'rv' : ''}"><td>${q.q}</td><td>${q.key}</td><td>${Math.round(q.pCorrect * 100)}%</td><td>${difficulty(q.pCorrect)}</td><td>${fmt(q.disc)} ${discLabel(q.disc)}</td><td>${q.topWrong && q.topWrongP > 0 ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''}</td></tr>`).join('')}
-    </tbody></table>
+    <h3>Phân tích từng câu${groups ? ' (theo mã đề)' : ''}</h3>
+    ${groups ? `<p class="muted small">Các mã đề có đáp án khác nhau (đảo câu) nên mỗi mã đề phân tích riêng.</p><div class="chips noprint">${groups.map((x, i) => `<button class="chipbtn ${i ? '' : 'on'}" data-gc="${i}">Mã ${x.code} · ${x.st.n} bài</button>`).join('')}</div>` : ''}
+    ${(groups || [{ code: '', st }]).map((x, i) => `<div class="qtab" data-gi="${i}" ${i ? 'hidden' : ''}>${groups ? `<p class="printonly"><b>Mã đề ${x.code}</b> (${x.st.n} bài)</p>` : ''}<table class="tbl small"><thead><tr><th>Câu</th><th>ĐA</th><th>% đúng</th><th>Độ khó</th><th>Phân biệt</th><th>Hay chọn sai</th></tr></thead><tbody>
+    ${x.st.q.map(q => `<tr class="${q.pCorrect < 0.4 ? 'rv' : ''}"><td>${q.q}</td><td>${q.key}</td><td>${Math.round(q.pCorrect * 100)}%</td><td>${difficulty(q.pCorrect)}</td><td>${fmt(q.disc)} ${discLabel(q.disc)}</td><td>${q.topWrong && q.topWrongP > 0 ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''}</td></tr>`).join('')}
+    </tbody></table></div>`).join('')}
     <div class="sign"><div>Người lập biểu<br><br><br><br>${esc(e.teacher || '')}</div><div>Tổ trưởng chuyên môn<br><br><br><br></div></div>
   </main>`;
   const ta = $<HTMLTextAreaElement>('#note');
   const fit = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }; fit();
   ta.oninput = async () => { fit(); await exams.put({ ...(await exams.get(id))!, note: ta.value, noteSig: sig }); };
-  $('#regen').onclick = async () => { ta.value = comments(st); fit(); await exams.put({ ...(await exams.get(id))!, note: '', noteSig: '' }); };
+  $('#regen').onclick = async () => { ta.value = comments(st, groups); fit(); await exams.put({ ...(await exams.get(id))!, note: '', noteSig: '' }); };
   $('#print').onclick = () => window.print();
   $('#xl').onclick = async () => exportExcel((await exams.get(id))!, g);
+  app.querySelectorAll<HTMLButtonElement>('[data-gc]').forEach(b => b.onclick = () => {
+    app.querySelectorAll('[data-gc]').forEach(x => x.classList.toggle('on', x === b));
+    app.querySelectorAll<HTMLElement>('.qtab').forEach(t => t.hidden = t.dataset.gi !== b.dataset.gc);
+  });
 }
 
 /* ============ Cài đặt ============ */
@@ -565,7 +612,7 @@ async function route() {
     case 'rep': return pageReport(p[1]);
     case 'settings': return pageSettings();
     case 'debug': return pageDebug();
-    case 'join': { pageHome().then(() => joinForm(normCode(p[1] || ''))); return; }
+    case 'join': { const c = normCode(p[1] || ''); pageHome().then(() => joinGate(c) || joinForm(c)); return; }
     default: return pageHome();
   }
 }

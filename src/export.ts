@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx';
 import { saveFile, type Exam } from './db';
-import { stats, comments, difficulty, discLabel, band, bySbd, type Graded } from './grading';
+import { stats, comments, perCode, difficulty, discLabel, band, bySbd, type Graded, type Stats } from './grading';
 
 export async function exportExcel(e: Exam, graded: Graded[]) {
   const g = graded.slice().sort((a, b) => bySbd(a.scan, b.scan));
@@ -18,7 +18,8 @@ export async function exportExcel(e: Exam, graded: Graded[]) {
 
   const st = stats(e, g);
   if (st) {
-    const text = (e.note && e.noteSig === `${st.n}|${st.mean.toFixed(3)}`) ? e.note : comments(st);
+    const groups = perCode(e, g);
+    const text = (e.note && e.noteSig === `${st.n}|${st.mean.toFixed(3)}`) ? e.note : comments(st, groups);
     const rep: any[][] = [
       ['BIÊN BẢN BÁO CÁO KẾT QUẢ KIỂM TRA'], [e.name + (e.className ? ' - Lớp ' + e.className : '')], ['Ngày lập', new Date().toLocaleDateString('vi-VN')], [],
       ['Số bài', st.n], ['Điểm trung bình', +st.mean.toFixed(2)], ['Trung vị', +st.median.toFixed(2)], ['Cao nhất', +st.max.toFixed(2)], ['Thấp nhất', +st.min.toFixed(2)],
@@ -29,10 +30,13 @@ export async function exportExcel(e: Exam, graded: Graded[]) {
     ];
     const ws2 = XLSX.utils.aoa_to_sheet(rep); ws2['!cols'] = [{ wch: 22 }, { wch: 12 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, ws2, 'Báo cáo');
-    const qa = [['Câu', 'Đáp án', '% đúng', 'Độ khó', 'Độ phân biệt', 'Đánh giá', 'Chọn A', 'Chọn B', 'Chọn C', 'Chọn D', 'Bỏ trống', 'Nhiều ô', 'Hay chọn sai'],
-      ...st.q.map(q => [q.q, q.key, +(q.pCorrect * 100).toFixed(1), difficulty(q.pCorrect), +q.disc.toFixed(2), discLabel(q.disc), q.dist.A, q.dist.B, q.dist.C, q.dist.D, q.dist['Trống'], q.dist['Nhiều ô'], q.topWrong ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''])];
-    const ws3 = XLSX.utils.aoa_to_sheet(qa); ws3['!cols'] = Array(13).fill({ wch: 11 });
-    XLSX.utils.book_append_sheet(wb, ws3, 'Phân tích câu hỏi');
+    const qSheet = (x: Stats, title: string) => {
+      const qa = [['Câu', 'Đáp án', '% đúng', 'Độ khó', 'Độ phân biệt', 'Đánh giá', 'Chọn A', 'Chọn B', 'Chọn C', 'Chọn D', 'Bỏ trống', 'Nhiều ô', 'Hay chọn sai'],
+        ...x.q.map(q => [q.q, q.key, +(q.pCorrect * 100).toFixed(1), difficulty(q.pCorrect), +q.disc.toFixed(2), discLabel(q.disc), q.dist.A, q.dist.B, q.dist.C, q.dist.D, q.dist['Trống'], q.dist['Nhiều ô'], q.topWrong ? `${q.topWrong} (${Math.round(q.topWrongP * 100)}%)` : ''])];
+      const ws = XLSX.utils.aoa_to_sheet(qa); ws['!cols'] = Array(13).fill({ wch: 11 });
+      XLSX.utils.book_append_sheet(wb, ws, title.slice(0, 31));
+    };
+    if (groups) groups.forEach(x => qSheet(x.st, `Phân tích mã ${x.code}`)); else qSheet(st, 'Phân tích câu hỏi');
   }
   const safe = e.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'ket-qua';
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });

@@ -32,6 +32,11 @@ export async function syncShare(id: string) {
     await exams.put({ ...(await exams.get(id))!, share: { ...e.share, v: j.v, pending: false } });
   } catch { await exams.put({ ...(await exams.get(id))!, share: { ...e.share, pending: true } }); }
 }
+// Người tạo: ngừng chia sẻ (xoá mã và kết quả trên máy chủ)
+export async function stopShare(e: Exam) {
+  await call('DELETE', 'key', { code: e.share!.code, token: e.share!.token });
+  const fresh = (await exams.get(e.id))!; delete fresh.share; await exams.put(fresh);
+}
 // Người nhận: nhập mã -> tạo bài (hoặc mở bài đã nhập trước đó)
 export async function joinByCode(raw: string): Promise<Exam> {
   const code = normCode(raw);

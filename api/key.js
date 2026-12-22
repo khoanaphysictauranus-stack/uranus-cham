@@ -1,7 +1,8 @@
 // POST   {exam}                 -> tạo mã mới  {code, token, v}
 // PUT    {code, token, exam}    -> cập nhật Key (chỉ người tạo) {v}
 // GET    ?code=XXXXXX           -> {v, exam, at}
-import { normCode, validCode, newCode, newToken, hash, latestKey, writeKey, cleanExam, send } from './_lib.js';
+// DELETE {code, token}          -> ngừng chia sẻ, xoá mã và kết quả (chỉ người tạo)
+import { normCode, validCode, newCode, newToken, hash, latestKey, writeKey, cleanExam, send, sameOrigin, tooBig, deleteCode } from './_lib.js';
 import { list } from '@vercel/blob';
 
 export default async function handler(req, res) {
@@ -12,6 +13,15 @@ export default async function handler(req, res) {
       const doc = await latestKey(code);
       if (!doc) return send(res, 404, { error: 'Không tìm thấy mã này' });
       return send(res, 200, { code, v: doc.v, exam: doc.exam, at: doc.at });
+    }
+    if (req.method !== 'GET' && !sameOrigin(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });
+    if (tooBig(req, 64000)) return send(res, 413, { error: 'Dữ liệu quá lớn' });
+    if (req.method === 'DELETE') {
+      const code = normCode(req.body?.code);
+      const cur = validCode(code) && await latestKey(code);
+      if (!cur) return send(res, 404, { error: 'Không tìm thấy mã này' });
+      if (cur.tokenHash !== hash(req.body?.token)) return send(res, 403, { error: 'Chỉ người tạo mã mới xoá được' });
+      return send(res, 200, { deleted: await deleteCode(code) });
     }
     if (req.method === 'POST') {
       const exam = cleanExam(req.body?.exam);

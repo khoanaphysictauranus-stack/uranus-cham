@@ -8,6 +8,7 @@ import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandal
 import { setCtx } from '../errors';
 import { keyEditor } from './exam';
 import { pickGrader } from './staff';
+import { queueImage } from '../images';
 
 /* ============ Màn hình quét ============ */
 export async function pageScan(id: string, mode: 'key' | 'sheet') {
@@ -35,7 +36,7 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
   </div>`;
   const v = $<HTMLVideoElement>('#v'), ov = $<HTMLCanvasElement>('#ov'), st = $('#st');
   let stream: MediaStream | null = null, alive = true, busy = false, paused = false;
-  let stableN = 0, lastC: any = null, waitRemoval = false, missN = 0, lastDetect = 0;
+  let lastId = '', lastScanAt = 0, stableN = 0, lastC: any = null, waitRemoval = false, missN = 0, lastDetect = 0;
   const small = document.createElement('canvas'), sctx = small.getContext('2d', { willReadFrequently: true })!;
   const full = document.createElement('canvas'), fctx = full.getContext('2d', { willReadFrequently: true })!;
 
@@ -74,7 +75,7 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
     if (!c) return;
     const s = Math.max(W / sw, H / sh), ox = (W - sw * s) / 2, oy = (H - sh * s) / 2;
     const P = (p: number[]) => [p[0] * s + ox, p[1] * s + oy];
-    x.strokeStyle = stableN >= 2 ? '#22c55e' : '#facc15'; x.lineWidth = 4; x.beginPath();
+    x.strokeStyle = stableN >= 1 ? '#22c55e' : '#facc15'; x.lineWidth = 4; x.beginPath();
     ['TL', 'TR', 'MR', 'BR', 'BL', 'ML'].forEach((k, i) => { const [px, py] = P(c[k]); i ? x.lineTo(px, py) : x.moveTo(px, py); });
     x.closePath(); x.stroke();
     x.fillStyle = x.strokeStyle; ['TL', 'TR', 'MR', 'BR', 'BL', 'ML'].forEach(k => { const [px, py] = P(c[k]); x.beginPath(); x.arc(px, py, 7, 0, 7); x.fill(); });
@@ -84,7 +85,7 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
     while (alive) {
       await new Promise(r => requestAnimationFrame(r));
       if (busy || paused || !v.videoWidth || document.querySelector('.sheet-wrap')) continue;
-      const now = performance.now(); if (now - lastDetect < 100) continue; lastDetect = now; // ~10 lần/giây: đỡ nóng máy, tốn pin
+      const now = performance.now(); if (now - lastDetect < 60) continue; lastDetect = now; // ~15 lần/giây: đỡ nóng máy, tốn pin
       busy = true;
       const vw = v.videoWidth, vh = v.videoHeight, k = 480 / Math.min(vw, vh);
       small.width = Math.round(vw * k); small.height = Math.round(vh * k);
@@ -96,13 +97,14 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
         missN = 0;
         const diag = Math.hypot(c.TL[0] - c.BR[0], c.TL[1] - c.BR[1]);
         const moved = lastC ? Math.max(...(['TL', 'TR', 'BR', 'BL'] as const).map(k => Math.hypot(c[k][0] - lastC[k][0], c[k][1] - lastC[k][1]))) / diag : 1;
-        stableN = moved < 0.02 ? stableN + 1 : 0; lastC = c;
-        const tooSmall = diag < Math.min(small.width, small.height) * 0.6;
+        stableN = moved < 0.035 ? stableN + 1 : 0; lastC = c;
+        const tooSmall = diag < Math.min(small.width, small.height) * 0.45;
+        if (waitRemoval && now - lastScanAt > 1500) waitRemoval = false; // hiện điểm ~1,5 giây rồi quét tờ kế tiếp
         if (waitRemoval) st.textContent = '✓ Đã chấm. Đưa phiếu tiếp theo vào';
         else if (tooSmall) st.textContent = 'Đưa điện thoại lại gần hơn';
-        else st.textContent = stableN >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu, giữ yên tay';
+        else st.textContent = 'Đã thấy phiếu…';
         drawOverlay(c, small.width, small.height);
-        if (!waitRemoval && !tooSmall && stableN >= 3) { busy = false; await capture(false); continue; }
+        if (!waitRemoval && !tooSmall && stableN >= 2) { busy = false; await capture(false); continue; }
       } else {
         stableN = 0; lastC = null; drawOverlay(null, 1, 1);
         if (++missN >= 4 && waitRemoval) waitRemoval = false;
@@ -135,7 +137,8 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
     e = (await exams.get(id))!;
     const prev = await scans.byExam(id);
     const same = prev.find(p => p.sbd === r.sbd && p.code === r.code && p.answers.join() === r.answers.join());
-    if (same) { beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
+    if (same && same.id === lastId) { lastScanAt = performance.now(); return; } // tờ vừa chấm vẫn còn trong khung: im lặng
+    if (same) { lastId = same.id; lastScanAt = performance.now(); beep('dup'); showLast(grade(e, same, prev), 'Phiếu này đã quét rồi'); return; }
     const dupe = r.sbd && !r.sbd.includes('?') ? prev.find(p => p.sbd === r.sbd) : undefined;
     let replaceId: string | undefined;
     if (dupe) {
@@ -159,8 +162,10 @@ export async function pageScan(id: string, mode: 'key' | 'sheet') {
     const s: Scan = { id: uid(), examId: id, no, sbd: r.sbd, code: r.code, answers: r.answers, flags: r.flags, warnings, dbl, image: out.image, nameImage: out.nameImage, createdAt: Date.now() };
     if (replaceId) { const o = prev.find(p => p.id === replaceId)!; s.id = o.id; s.no = o.no; s.name = o.name; await scans.put(s); }
     else { await scans.put(s); count++; }
+    queueImage(s.id);
     if (replaceId) prev.splice(prev.findIndex(p => p.id === replaceId), 1);
     const g = grade(e, s, [...prev, s]);
+    lastId = s.id; lastScanAt = performance.now();
     beep(needsReview(g) ? 'warn' : 'ok');
     const cntEl = document.getElementById('cnt'); if (cntEl) cntEl.textContent = count + ' bài';
     showLast(g);

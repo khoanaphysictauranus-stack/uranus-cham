@@ -201,3 +201,9 @@ label.grow { flex-direction: row; color: var(--ink); font-size: inherit; }
 .login-hero { padding-bottom: 26px; } .login-sub { margin: 0 auto; opacity: .9; font-size: 15px; }
 .login-box { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .login-box #lg-step2 { display: flex; flex-direction: column; gap: 12px; } .login-box #lg-step2[hidden] { display: none; }
+
+.scangrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-bottom:16px}
+.scangrid a{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid #eadde1;border-radius:12px;padding:6px;text-decoration:none;color:inherit;font-size:12px}
+.scangrid a.rv{border-color:#e0a100}
+.scangrid .thumb{aspect-ratio:1438/2000;border-radius:8px;background:#f4eef0 center/cover no-repeat;display:flex;align-items:center;justify-content:center;color:#9a8a90;font-size:10px}
+.scangrid b{color:#7a1230;font-size:14px}

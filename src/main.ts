@@ -1,3 +1,4 @@
+import { exams, scans } from './db';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { nav, go } from './ui';
@@ -69,6 +70,8 @@ syncState.onRemoteChange = () => {
 };
 window.addEventListener('hashchange', () => { refreshLater = false; });
 // Không cần đăng nhập: lần đầu mở thì đưa dữ liệu cũ trên máy lên kho chung, rồi đồng bộ
+// Ảnh phiếu quá 2 ngày: xoá khỏi máy (điểm vẫn giữ)
+import('./images').then(async m => { for (const ex of await exams.all()) await m.pruneImages(await scans.byExam(ex.id)); }).catch(() => {});
 refreshStaff().then(() => migrateLocal()).catch(() => {}).finally(() => { startSync(); syncNow(); });
 window.addEventListener('hashchange', route);
 route();

@@ -7,6 +7,7 @@ import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
 import { session } from '../auth';
+import { ensureImage, KEEP_MS } from '../images';
 import { examForm } from './home';
 import { graderForm, pickGrader } from './staff';
 import { NetError, outbox } from '../net';
@@ -32,6 +33,7 @@ export async function pageExam(id: string) {
   const codes = Object.keys(e.keys);
   const sc = g.filter(x => x.score != null).map(x => x.score!);
   const mean = sc.length ? sc.reduce((a, b) => a + b, 0) / sc.length : null;
+  const fresh = g.filter(x => Date.now() - x.scan.createdAt < KEEP_MS).sort((a, b) => b.scan.createdAt - a.scan.createdAt).slice(0, 80);
   const recent = g.slice().sort((a, b) => b.scan.createdAt - a.scan.createdAt).slice(0, 5);
   app.innerHTML = header(e.name, '#/', `<button class="icon" id="edit">✎</button>`) + `
   <main>
@@ -47,6 +49,7 @@ export async function pageExam(id: string) {
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
     <a class="step ${all.length ? '' : 'disabled'}" href="#/r/${id}"><span class="num">3</span><div><b>Bảng điểm & Báo cáo</b><small>${review ? `<span class="warn-txt">⚠ ${review} bài cần xem lại</span>` : 'Xuất Excel, biên bản nhận xét'}</small></div><span class="go">›</span></a>
     ${recent.length ? `<h2 class="sec">Vừa quét</h2><div class="recent">${recent.map(x => `<a href="#/s/${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><span>${esc(label(x.scan))}</span><small>${new Date(x.scan.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</small><b>${fmt(x.score)}</b></a>`).join('')}</div>` : ''}
+    ${fresh.length ? `<h2 class="sec">🖼 Bản scan <small class="muted">(giữ 2 ngày, máy nào cũng xem được)</small></h2><div class="scangrid">${fresh.map(x => `<a href="#/s/${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><div class="thumb" data-img="${x.scan.id}"></div><span>${esc(label(x.scan))}</span><b>${fmt(x.score)}</b></a>`).join('')}</div>` : ''}
     <div class="links">
       <button class="link" id="manual">⌨ Nhập Key bằng tay</button>
       ${codes.map(c => `<button class="link" data-code="${c}">Xem Key ${keyName(c)}</button>`).join('')}
@@ -54,6 +57,16 @@ export async function pageExam(id: string) {
     </div>
   </main>`;
   $('#edit').onclick = () => examForm(e);
+  // Ảnh thu nhỏ: lấy trên máy, không có thì tải từ kho (lần lượt, khi cuộn tới)
+  const io = new IntersectionObserver(async ents => {
+    for (const en of ents) {
+      if (!en.isIntersecting) continue; const el = en.target as HTMLElement; io.unobserve(el);
+      const s0 = all.find(s => s.id === el.dataset.img); if (!s0) continue;
+      const s1 = await ensureImage(s0);
+      if (s1.image && el.isConnected) { el.style.backgroundImage = `url(${URL.createObjectURL(s1.image)})`; el.classList.add('ok'); } else el.textContent = 'Chưa có ảnh';
+    }
+  }, { rootMargin: '200px' });
+  app.querySelectorAll<HTMLElement>('[data-img]').forEach(el => io.observe(el));
   $<HTMLSelectElement>('#grader-sel').onchange = async ev => {
     const v = (ev.target as HTMLSelectElement).value;
     if (v === '__add') { graderForm(async gr => { await exams.put({ ...(await exams.get(id))!, grader: gr.id }); nav.route(); }); (ev.target as HTMLSelectElement).value = e.grader || ''; return; }

@@ -48,7 +48,7 @@ export async function pageHome() {
     <div class="tipcard">${SHEET_SVG}<ul>
       <li>Thấy đủ <b>6 ô vuông đen</b> ở 4 góc và 2 cạnh</li>
       <li>Đủ sáng, không để bóng tay che phiếu</li>
-      <li>Giữ yên 1 giây, app tự chụp và kêu <b>bíp</b></li>
+      <li>Vừa thấy đủ 6 ô là app tự chấm và kêu <b>bíp</b>, đưa tờ kế tiếp vào ngay</li>
       <li>Tô bằng bút chì hoặc bút bi xanh/đen. <b>Không dùng bút đỏ</b></li></ul></div>
     ${isStandalone() ? '' : `<div class="tipcard install"><div class="empty-ic">📲</div><p><b>Cài ra màn hình chính</b> để dùng như app, kể cả khi không có mạng.<br><span class="muted">iPhone: Safari → Chia sẻ → “Thêm vào MH chính”. Android: Chrome → ⋮ → “Cài đặt ứng dụng”.</span></p></div>`}
     ${FOOTER}

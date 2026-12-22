@@ -143,7 +143,7 @@ function verifyLayout(g: Gray, c: Corners6): number {
   const whites = WHITE_PTS.map(p => val(map(p[0], p[1])));
   if (blacks.some(v => v < 0) || whites.some(v => v < 0)) return 0;
   const bk = blacks.reduce((a, b) => a + b, 0) / 6, wsorted = whites.slice().sort((a, b) => a - b), wt = wsorted[Math.floor(wsorted.length / 2)];
-  if (wt - bk < 40) return 0;
+  if (wt - bk < 25) return 0;
   const mid = (bk + wt) / 2;
   let v = 0;
   for (const p of SMALL_MARKS) if (val(map(p[0], p[1])) < mid) v += 1.5;
@@ -151,21 +151,31 @@ function verifyLayout(g: Gray, c: Corners6): number {
   return v; // tối đa 9 + 4 = 13
 }
 
+// Thử nhiều mức ngưỡng: lần 1 chuẩn; nếu không thấy (thiếu sáng, bóng đổ, nền tối/rối) thử ngưỡng nhẹ hơn và cửa sổ khác
 export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: Pt[] } {
   const minSide = Math.min(g.w, g.h);
-  const blobs = darkBlobs(g, Math.max(15, Math.round(minSide / 10)) | 1, 0.72);
+  let last: { corners: Corners6 | null; candidates: Pt[] } = { corners: null, candidates: [] };
+  for (const [div, k] of [[10, 0.72], [6, 0.8], [14, 0.85]] as const) {
+    last = detectPass(g, Math.max(15, Math.round(minSide / div)) | 1, k);
+    if (last.corners) return last;
+  }
+  return last;
+}
+function detectPass(g: Gray, win: number, kk: number): { corners: Corners6 | null; candidates: Pt[] } {
+  const minSide = Math.min(g.w, g.h);
+  const blobs = darkBlobs(g, win, kk);
   const minA = Math.max(12, minSide * minSide * 0.00006), maxA = minSide * minSide * 0.01;
   const cands = blobs.filter(b => {
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-    return b.area >= minA && b.area <= maxA && bw / bh > 0.5 && bw / bh < 2 && b.area / (bw * bh) > 0.45;
-  }).sort((a, b) => b.area - a.area).slice(0, 26);
+    return b.area >= minA && b.area <= maxA && bw / bh > 0.4 && bw / bh < 2.5 && b.area / (bw * bh) > 0.38;
+  }).sort((a, b) => b.area - a.area).slice(0, 30);
   const P = cands.map(b => [b.cx, b.cy] as Pt);
   const combos: { score: number; c: Corners6 }[] = [];
   const n = cands.length;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let e = c + 1; e < n; e++) {
     const idx = [a, b, c, e];
     const areas = idx.map(i => cands[i].area), amax = Math.max(...areas), amin = Math.min(...areas);
-    if (amax / amin > 2.2) continue;
+    if (amax / amin > 2.8) continue;
     // sắp xếp theo góc quanh tâm => tứ giác
     const cx = idx.reduce((s, i) => s + P[i][0], 0) / 4, cy = idx.reduce((s, i) => s + P[i][1], 0) / 4;
     const q = idx.slice().sort((i, j) => Math.atan2(P[i][1] - cy, P[i][0] - cx) - Math.atan2(P[j][1] - cy, P[j][0] - cx)).map(i => P[i]);
@@ -183,7 +193,7 @@ export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: 
       const long = (s[off] + s[off + 2]) / 2, short = (s[off + 1] + s[(off + 3) % 4]) / 2;
       const ratio = long / short;
       if (ratio < 1.1 || ratio > 2.2) continue;
-      if (Math.min(s[off], s[off + 2]) / Math.max(s[off], s[off + 2]) < 0.6) continue;
+      if (Math.min(s[off], s[off + 2]) / Math.max(s[off], s[off + 2]) < 0.5) continue;
       const markerSide = Math.sqrt((amax + amin) / 2);
       const mids: (Pt | null)[] = [];
       let midErr = 0;
@@ -192,7 +202,7 @@ export function detectMarkers(g: Gray): { corners: Corners6 | null; candidates: 
         let bm: Pt | null = null, bd = Math.max(markerSide * 1.5, s[i0] * 0.12);
         for (let k = 0; k < n; k++) {
           if (idx.includes(k)) continue;
-          const ar = cands[k].area; if (ar > amax * 1.8 || ar < amin / 1.8) continue;
+          const ar = cands[k].area; if (ar > amax * 2.2 || ar < amin / 2.2) continue;
           const dd = dist(P[k], m); if (dd < bd) { bd = dd; bm = P[k]; }
         }
         mids.push(bm); midErr += bd;

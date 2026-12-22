@@ -7,6 +7,7 @@ import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
 import { session } from '../auth';
+import { ensureImage } from '../images';
 import { graderForm } from './staff';
 import { apiFetch, NetError, outbox } from '../net';
 
@@ -90,7 +91,8 @@ export async function pageResults(id: string) {
 
 /* ============ Chi tiết một bài ============ */
 export async function pageScanDetail(sid: string) {
-  const s = await scans.get(sid); if (!s) return history.back();
+  const s0 = await scans.get(sid); if (!s0) return history.back();
+  const s = await ensureImage(s0);
   const e = (await exams.get(s.examId))!, all = await scans.byExam(s.examId);
   setCtx(e);
   const answers = s.answers.slice();

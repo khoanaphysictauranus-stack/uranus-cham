@@ -6,7 +6,7 @@ export default async function handler(req, res) {
     if (!sameOrigin(req) || tooBig(req, 8000)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });
     const b = req.body || {};
     if (!b.message) return send(res, 400, { error: 'Thiếu nội dung lỗi' });
-    const r = await logError({ source: 'client', message: b.message, stack: b.stack, url: b.url, ua: req.headers['user-agent'] });
+    const r = await logError({ source: 'client', message: b.message, stack: b.stack, url: b.url, screen: b.screen, user: b.user, email: b.email, exam: b.exam, ua: req.headers['user-agent'] });
     res.setHeader('Cache-Control', 'no-store'); return res.status(200).json(r);
   } catch (e) { res.status(200).json({ ok: false }); } // không báo lỗi vòng lặp
 }

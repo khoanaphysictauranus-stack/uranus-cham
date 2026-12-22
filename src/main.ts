@@ -13,11 +13,21 @@ registerSW({ immediate: true });
 
 // ===== Tự báo lỗi về email quản trị (lọc trùng trong phiên, bỏ qua lỗi vô hại) =====
 const reported = new Set<string>();
+// Ai đang dùng + đang ở bài nào (để thư báo lỗi ghi rõ người bị lỗi)
+let ctx: { user?: string; email?: string; exam?: string } = {};
+function setCtx(e?: Exam) {
+  const g = e ? graders.get(e.grader) : undefined;
+  if (g) { try { localStorage.setItem('last-grader', g.id); } catch { } }
+  const last = g || graders.get((() => { try { return localStorage.getItem('last-grader') || undefined; } catch { return undefined; } })());
+  ctx = { user: last?.name || senderName() || '', email: last?.email || '', exam: e?.name || '' };
+}
+const SCREENS: Record<string, string> = { '': 'Trang chủ', e: 'Trang bài kiểm tra', scan: 'Màn hình quét', r: 'Bảng điểm', s: 'Chi tiết một bài', rep: 'Biên bản báo cáo', settings: 'Cài đặt', debug: 'Kiểm tra nhận diện', join: 'Nhập mã Key' };
+const screenName = () => { const p = location.hash.replace(/^#\/?/, '').split('/'); return (p[0] === 'scan' ? (p[2] === 'key' ? 'Màn hình quét Key' : 'Màn hình quét bài') : SCREENS[p[0]] || location.hash) || 'Trang chủ'; };
 function reportError(message: string, stack = '') {
   if (!message || !navigator.onLine) return;
   if (/ResizeObserver loop|Script error\.?$|extension:\/\/|AbortError|NotAllowedError|The user aborted/i.test(message + stack)) return;
   const key = message.slice(0, 120); if (reported.has(key) || reported.size > 20) return; reported.add(key);
-  fetch('api/report-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500), stack: stack.slice(0, 2000), url: location.hash || '/' }), keepalive: true }).catch(() => {});
+  fetch('api/report-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500), stack: stack.slice(0, 2000), url: location.hash || '/', screen: screenName(), user: ctx.user, email: ctx.email, exam: ctx.exam }), keepalive: true }).catch(() => {});
 }
 window.addEventListener('error', ev => reportError(String(ev.message || ev.error?.message || 'Lỗi không rõ'), String(ev.error?.stack || `${ev.filename}:${ev.lineno}`)));
 window.addEventListener('unhandledrejection', ev => { const r: any = ev.reason; reportError(String(r?.message || r || 'Promise lỗi'), String(r?.stack || '')); });
@@ -109,6 +119,20 @@ function joinGate(code: string): boolean {
   $('#jg-copy', s).onclick = () => copy(code);
   $('#jg-here', s).onclick = () => { s.remove(); joinForm(code); };
   return true;
+}
+
+// Chọn người chấm cho bài (bắt buộc trước khi quét). Trả về người được chọn, hoặc undefined nếu huỷ
+function pickGrader(e: Exam): Promise<Grader | undefined> {
+  return new Promise(res => {
+    const list = graders.all();
+    const s = sheet(`<h2>Ai đang chấm bài này?</h2><p class="muted">Chọn tên người chấm trước khi quét. Báo cáo sẽ gửi về email của người này.</p>
+      ${list.map(x => `<button class="big" data-pg="${x.id}">${esc(x.name)}<small class="muted"> · ${esc(x.email)}</small></button>`).join('')}
+      <button class="big primary" id="pg-add">＋ Thêm người chấm mới</button>`);
+    const done = async (g?: Grader) => { s.remove(); if (g) { await exams.put({ ...(await exams.get(e.id))!, grader: g.id }); toast('Người chấm: ' + g.name); } res(g); };
+    s.querySelectorAll<HTMLElement>('[data-pg]').forEach(b => b.onclick = () => done(list.find(x => x.id === b.dataset.pg)));
+    $('#pg-add', s).onclick = () => { s.remove(); graderForm(g => done(g)); };
+    s.addEventListener('click', ev => { if (ev.target === s) { s.remove(); res(undefined); } });
+  });
 }
 
 function graderForm(onSaved?: (g: Grader) => void, edit?: Grader) {
@@ -215,6 +239,7 @@ function examForm(e?: Exam) {
 /* ============ Trang bài kiểm tra ============ */
 async function pageExam(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
+  setCtx(e);
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all)), review = g.filter(needsReview).length;
   const codes = Object.keys(e.keys);
   const sc = g.filter(x => x.score != null).map(x => x.score!);
@@ -340,6 +365,13 @@ function keyEditor(e: Exam, code: string, answers: string[], flags?: string[][],
 /* ============ Màn hình quét ============ */
 async function pageScan(id: string, mode: 'key' | 'sheet') {
   let e = (await exams.get(id))!; if (!e) return go('#/');
+  if (!graders.get(e.grader)) {
+    // Bắt buộc chọn người chấm trước khi quét
+    const chosen = await pickGrader(e);
+    if (!chosen) return go('#/e/' + id);
+    e = (await exams.get(id))!;
+  }
+  setCtx(e);
   let count = (await scans.byExam(id)).length;
   app.innerHTML = `<div class="scan">
     <video id="v" playsinline muted autoplay></video><canvas id="ov"></canvas>
@@ -499,6 +531,7 @@ async function pageScan(id: string, mode: 'key' | 'sheet') {
 /* ============ Bảng điểm ============ */
 async function pageResults(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
+  setCtx(e);
   const all = await scans.byExam(id);
   const g = all.map(s => grade(e, s, all)).sort((a, b) => bySbd(a.scan, b.scan));
   const filter = sessionStorage.getItem('flt') === '1';
@@ -526,6 +559,7 @@ async function pageResults(id: string) {
 async function pageScanDetail(sid: string) {
   const s = await scans.get(sid); if (!s) return history.back();
   const e = (await exams.get(s.examId))!, all = await scans.byExam(s.examId);
+  setCtx(e);
   const answers = s.answers.slice();
   const g = grade(e, s, all);
   app.innerHTML = header(s.sbd ? 'SBD ' + s.sbd : label(s), `#/r/${e.id}`, `<button class="icon danger" id="del">🗑</button>`) + `
@@ -575,6 +609,7 @@ async function drawReview(c: HTMLCanvasElement, s: Scan, g: Graded, showFills?: 
 /* ============ Biên bản ============ */
 async function pageReport(id: string) {
   const e = await exams.get(id); if (!e) return go('#/');
+  setCtx(e);
   const all = await scans.byExam(id), g = all.map(s => grade(e, s, all));
   const st = stats(e, g);
   const groups = st ? perCode(e, g) : null;
@@ -697,6 +732,7 @@ function pageDebug() {
 /* ============ Router ============ */
 async function route() {
   cleanup?.(); cleanup = null;
+  setCtx();
   document.querySelectorAll('.sheet-wrap').forEach(s => s.remove());
   const p = location.hash.replace(/^#\/?/, '').split('/');
   window.scrollTo(0, 0);

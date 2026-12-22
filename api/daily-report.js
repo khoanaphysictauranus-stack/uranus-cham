@@ -33,7 +33,7 @@ export default async function handler(req, res) {
     const newCodes = new Set(keys.filter(b => recent(b) && b.pathname.endsWith('v0001.json')).map(b => b.pathname.split('/')[1]));
     const errItems = await Promise.all(errs.slice(-40).map(b => readJson(b.pathname).catch(() => null)));
     const groups = {};
-    for (const e of errItems.filter(Boolean)) { const k = e.source + ': ' + e.message; groups[k] = (groups[k] || 0) + 1; }
+    for (const e of errItems.filter(Boolean)) { const k = (e.user ? e.user + ' – ' : '') + (e.screen ? e.screen + ': ' : e.source + ': ') + e.message; groups[k] = (groups[k] || 0) + 1; }
     const top = Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 8);
     const allOk = checks.every(c => c.ok);
     const stat = [['Mã Key đang lưu', codes.size], ['Mã Key mới (24h)', newCodes.size], ['Lần gửi kết quả (24h)', results.filter(recent).length], ['Email báo cáo đã gửi (24h)', mails.filter(recent).length], ['Lỗi ghi nhận (24h)', errs.length]];

@@ -76,7 +76,7 @@ export async function mailAdmin(subject, html) {
 const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export async function logError(err) {
   const day = today();
-  const e = { source: String(err.source || 'client').slice(0, 20), message: String(err.message || '').slice(0, 500), stack: String(err.stack || '').slice(0, 2000), url: String(err.url || '').slice(0, 300), ua: String(err.ua || '').slice(0, 300), at: Date.now() };
+  const e = { source: String(err.source || 'client').slice(0, 20), message: String(err.message || '').slice(0, 500), stack: String(err.stack || '').slice(0, 2000), url: String(err.url || '').slice(0, 300), screen: String(err.screen || '').slice(0, 60), user: String(err.user || '').slice(0, 60), email: String(err.email || '').slice(0, 120), exam: String(err.exam || '').slice(0, 120), ua: String(err.ua || '').slice(0, 300), at: Date.now() };
   const sig = hash(e.source + '|' + e.message.replace(/\d+/g, '#')).slice(0, 16);
   const seen = (await list({ prefix: `errors/${day}/${sig}-`, limit: 1 })).blobs.length > 0;
   await put(`errors/${day}/${sig}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`, JSON.stringify(e), PUT_OPTS);
@@ -84,10 +84,12 @@ export async function logError(err) {
   const sentToday = (await list({ prefix: `errmail/${day}/`, limit: 11 })).blobs.length;
   if (sentToday >= 10) return { emailed: false, capped: true };
   await put(`errmail/${day}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`, '{}', PUT_OPTS);
-  const ok = await mailAdmin(`[Uranus Scan] ⚠ Lỗi ${e.source === 'server' ? 'máy chủ' : 'trên web'}: ${e.message.slice(0, 80)}`,
+  const ok = await mailAdmin(`[Uranus Scan] ⚠ Lỗi ${e.source === 'server' ? 'máy chủ' : 'trên web'}${e.user ? ' · ' + e.user : ''}: ${e.message.slice(0, 70)}`,
     `<div style="font-family:Arial,sans-serif;max-width:640px"><div style="background:#7a1230;color:#fff;padding:14px 18px;border-radius:12px 12px 0 0"><b>Uranus Scan · Báo lỗi tự động</b></div>
 <div style="border:1px solid #ead6dc;border-top:0;padding:16px 18px;border-radius:0 0 12px 12px">
-<p><b>Lỗi:</b> ${escH(e.message)}</p><p><b>Nơi xảy ra:</b> ${e.source === 'server' ? 'Máy chủ' : 'Trình duyệt người dùng'} · ${escH(e.url)}</p>
+<p><b>Lỗi:</b> ${escH(e.message)}</p><p><b>Người đang dùng:</b> ${e.source === 'server' ? 'Máy chủ (không gắn với người dùng)' : e.user ? `<b>${escH(e.user)}</b>${e.email ? ' · ' + escH(e.email) : ''}` : '<i>Chưa chọn người chấm</i>'}</p>
+${e.exam ? `<p><b>Bài kiểm tra:</b> ${escH(e.exam)}</p>` : ''}
+<p><b>Nơi xảy ra:</b> ${e.source === 'server' ? 'Máy chủ · ' + escH(e.url) : escH(e.screen || e.url || 'Không rõ')}</p>
 <p><b>Thời gian:</b> ${new Date(e.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>${e.ua ? `<p><b>Thiết bị:</b> ${escH(e.ua)}</p>` : ''}
 ${e.stack ? `<pre style="background:#fbf2f4;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap">${escH(e.stack)}</pre>` : ''}
 <p style="color:#8a7079;font-size:12px">Cùng một lỗi chỉ báo 1 lần mỗi ngày, tối đa 10 thư lỗi/ngày. Tổng hợp đầy đủ có trong báo cáo 8:00 sáng.</p></div></div>`).catch(() => false);

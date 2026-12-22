@@ -166,3 +166,9 @@ input.switch:checked { background: var(--ok); } input.switch:checked::after { tr
 .chipbtn.on { background: var(--o); border-color: var(--o); color: #fff; }
 .printonly { display: none; }
 @media print { .qtab[hidden] { display: block !important; } .printonly { display: block; margin: 12px 0 4px; } }
+
+.grader-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; }
+.grader-row select { width: auto; max-width: 52%; font-size: 15px; padding: 9px 10px; }
+.staff { gap: 8px; } .staff-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.staff-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; } .staff-row small { color: var(--mut); overflow: hidden; text-overflow: ellipsis; }
+.sheet .big small { font-weight: 400; margin-left: 4px; }

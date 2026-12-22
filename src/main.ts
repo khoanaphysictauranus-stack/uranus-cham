@@ -1,9 +1,9 @@
 import './style.css';
-import { exams, scans, uid, backup, restore, saveFile, type Exam, type Scan } from './db';
+import { exams, scans, uid, backup, restore, saveFile, graders, type Exam, type Scan, type Grader } from './db';
 import { grade, needsReview, fmt, stats, comments, perCode, difficulty, discLabel, band, label, bySbd, BANDS, KEY_ALL, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
-import { exportExcel } from './export';
+import { exportExcel, buildExcel } from './export';
 import { registerSW } from 'virtual:pwa-register';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
 
@@ -98,6 +98,58 @@ function joinGate(code: string): boolean {
   return true;
 }
 
+function graderForm(onSaved?: (g: Grader) => void, edit?: Grader) {
+  const s = sheet(`<h2>${edit ? 'Sửa người chấm' : 'Thêm người chấm'}</h2>
+    <label>Họ tên<input id="g-name" value="${esc(edit?.name ?? '')}" placeholder="VD: Nguyễn Văn A"></label>
+    <label>Email nhận báo cáo<input id="g-mail" type="email" inputmode="email" autocapitalize="off" value="${esc(edit?.email ?? '')}" placeholder="ten@gmail.com"></label>
+    <button class="big primary" id="g-ok">Lưu</button>`);
+  $('#g-ok', s).onclick = () => {
+    const name = $<HTMLInputElement>('#g-name', s).value.trim(), email = $<HTMLInputElement>('#g-mail', s).value.trim();
+    if (!name) return toast('Nhập họ tên');
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return toast('Email chưa đúng');
+    const list = graders.all(), g: Grader = edit ? { ...edit, name, email } : { id: uid(), name, email };
+    graders.save(edit ? list.map(x => x.id === g.id ? g : x) : [...list, g]);
+    s.remove(); toast('Đã lưu người chấm'); onSaved ? onSaved(g) : route();
+  };
+}
+
+// Hoàn tất: tạo Excel + tóm tắt, gửi email về người chấm (máy chủ /api/send-report)
+async function finishAndSend(e: Exam, g: Graded[]) {
+  let gr = graders.get(e.grader);
+  if (!gr) {
+    const list = graders.all();
+    if (!list.length) { toast('Chưa có người chấm. Hãy thêm người chấm trước'); graderForm(async x => { await exams.put({ ...(await exams.get(e.id))!, grader: x.id }); finishAndSend((await exams.get(e.id))!, g); }); return; }
+    gr = await new Promise<Grader | undefined>(res => {
+      const s = sheet(`<h2>Gửi cho người chấm nào?</h2>${list.map(x => `<button class="big" data-gid="${x.id}">${esc(x.name)}<small class="muted"> · ${esc(x.email)}</small></button>`).join('')}`);
+      s.querySelectorAll<HTMLElement>('[data-gid]').forEach(b => b.onclick = () => { s.remove(); res(list.find(x => x.id === b.dataset.gid)); });
+      s.addEventListener('click', ev => { if (ev.target === s) res(undefined); });
+    });
+    if (!gr) return;
+    await exams.put({ ...(await exams.get(e.id))!, grader: gr.id });
+  }
+  const review = g.filter(needsReview).length;
+  if (review && !confirm(`Còn ${review} bài cần xem lại. Vẫn hoàn tất và gửi email cho ${gr.name}?`)) return;
+  if (!navigator.onLine) return toast('Cần có mạng để gửi email', 3500);
+  const btn = document.getElementById('finish') as HTMLButtonElement | null; if (btn) { btn.disabled = true; btn.textContent = 'Đang gửi email…'; }
+  try {
+    const st = stats(e, g), groups = st ? perCode(e, g) : null;
+    const { buf } = buildExcel(e, g);
+    let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+    const sig = st ? `${st.n}|${st.mean.toFixed(3)}` : '';
+    const body = {
+      to: gr.email, grader: gr.name, exam: { name: e.name, className: e.className },
+      summary: st ? { n: st.n, mean: st.mean, max: st.max, min: st.min, pass: st.passRate, bands: st.bands, review } : { n: g.length, review },
+      comments: st ? (e.note && e.noteSig === sig ? e.note : comments(st, groups)) : '',
+      file: { base64: btoa(bin) },
+    };
+    const r = await fetch('api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ ' + r.status);
+    await exams.put({ ...(await exams.get(e.id))!, sentMailAt: Date.now() });
+    toast(`Đã gửi báo cáo tới ${gr.email}`, 3500); beep('ok'); route();
+  } catch (err: any) { toast('Chưa gửi được: ' + err.message, 5000); if (btn) { btn.disabled = false; btn.textContent = '✅ Hoàn tất & gửi email'; } }
+}
+
 function joinForm(prefill = '') {
   const s = sheet(`<h2>Nhập mã Key</h2>
     <p class="muted">Nhập mã 6 ký tự do giáo viên khác gửi. App sẽ tạo sẵn bài kiểm tra với đầy đủ đáp án, chỉ việc quét.</p>
@@ -162,6 +214,8 @@ async function pageExam(id: string) {
     ${e.share?.role === 'member' ? `<div class="sharecard"><div><small>Key nhận từ mã</small><b>${e.share.code}</b></div><button class="big primary" id="sh-sendres">📤 Gửi kết quả cho người tạo</button><p class="muted small" id="sh-info">${e.share.sentAt ? `Đã gửi ${e.share.sentCount} bài lúc ${new Date(e.share.sentAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}. Quét thêm thì bấm gửi lại.` : 'Chấm xong bấm gửi để người tạo gom về một bảng điểm chung.'}</p></div><div id="sh-upd"></div>`
       : e.share?.role === 'owner' ? `<div class="sharecard"><div><small>Mã Key đã chia sẻ</small><b>${e.share.code}</b></div><div class="row2"><button class="big" id="sh-show">🔗 Gửi lại mã</button><button class="big primary" id="sh-gather">📥 Gom kết quả</button></div><button class="link danger" id="sh-stop">Ngừng chia sẻ và xoá mã khỏi máy chủ</button>${e.share.pending ? '<p class="warn small">Key vừa sửa chưa gửi lên được (mất mạng). App sẽ thử lại.</p>' : ''}</div>`
       : codes.length ? `<button class="big" id="sh-create">🔗 Chia sẻ Key cho giáo viên khác</button>` : ''}
+    <label class="card-row grader-row"><span><b>Người chấm</b><small>${graders.get(e.grader)?.email ? 'Báo cáo sẽ gửi về ' + esc(graders.get(e.grader)!.email) : 'Chọn người chấm để nhận email kết quả'}</small></span>
+      <select id="grader-sel"><option value="">— Chọn —</option>${graders.all().map(gr => `<option value="${gr.id}" ${gr.id === e.grader ? 'selected' : ''}>${esc(gr.name)}</option>`).join('')}<option value="__add">＋ Thêm người chấm…</option></select></label>
     <label class="switch-row card-row"><span><b>Dùng mã đề</b><small>${e.useCode === false ? 'Đang tắt: cả lớp dùng chung 1 Key, bỏ qua ô mã đề' : 'Đang bật: mỗi mã đề một Key riêng'}</small></span><input type="checkbox" id="code-use" class="switch" ${e.useCode === false ? '' : 'checked'}></label>
     <a class="step ${codes.length ? 'done' : ''}" href="#/scan/${id}/key"><span class="num">${codes.length ? '✓' : '1'}</span><div><b>Quét Key (đáp án)</b><small>${codes.length ? codes.map(c => `<span class="chip">${c === KEY_ALL ? 'Key chung' : 'Mã ' + c}</span>`).join(' ') : 'Tô 1 phiếu làm đáp án rồi quét.'}</small></div><span class="go">›</span></a>
     <a class="step ${codes.length ? '' : 'disabled'}" href="#/scan/${id}/sheet"><span class="num">2</span><div><b>Quét bài học sinh</b><small>${all.length ? `Đã quét ${all.length} bài. Bấm để quét tiếp` : 'Đưa từng phiếu vào camera'}</small></div><span class="go">›</span></a>
@@ -174,6 +228,11 @@ async function pageExam(id: string) {
     </div>
   </main>`;
   $('#edit').onclick = () => examForm(e);
+  $<HTMLSelectElement>('#grader-sel').onchange = async ev => {
+    const v = (ev.target as HTMLSelectElement).value;
+    if (v === '__add') { graderForm(async gr => { await exams.put({ ...(await exams.get(id))!, grader: gr.id }); route(); }); (ev.target as HTMLSelectElement).value = e.grader || ''; return; }
+    await exams.put({ ...(await exams.get(id))!, grader: v || undefined }); route();
+  };
   $('#sh-create')?.addEventListener('click', async ev => {
     const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang tạo mã…';
     try { const f = await createShare(e); await route(); shareSheet(f); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '🔗 Chia sẻ Key cho giáo viên khác'; }
@@ -435,7 +494,9 @@ async function pageResults(id: string) {
   app.innerHTML = header('Bảng điểm', `#/e/${id}`) + `
   <main>
     <div class="kpis"><div><b>${g.length}</b><small>bài</small></div><div><b>${fmt(sc.reduce((a, b) => a + b, 0) / (sc.length || 1))}</b><small>điểm TB</small></div><div class="${nrv ? 'warnk' : ''}"><b>${nrv}</b><small>cần xem lại</small></div></div>
-    <div class="row2"><button class="big primary" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
+    <button class="big primary" id="finish">✅ Hoàn tất & gửi email</button>
+    ${e.sentMailAt ? `<p class="muted small center">Đã gửi báo cáo lúc ${new Date(e.sentMailAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${graders.get(e.grader) ? ' tới ' + esc(graders.get(e.grader)!.email) : ''}</p>` : ''}
+    <div class="row2"><button class="big" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>
     <table class="tbl"><thead><tr><th>SBD</th>${e.useCode === false ? '' : '<th>Mã</th>'}<th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
     ${rows.map(x => `<tr data-id="${x.scan.id}" class="${needsReview(x) ? 'rv' : ''}"><td>${x.scan.sbd ? esc(x.scan.sbd) : `<span class="nosbd">${esc(label(x.scan))}</span>${x.scan.nameImage ? `<img class="nthumb" data-img="${x.scan.id}">` : ''}`}${needsReview(x) ? `<small class="why">${esc(x.notes.filter(n => /xem lại|Trùng|chưa đọc|Thiếu SBD|Chưa có Key|nhiều ô|khác Key/.test(n)).join(' · '))}</small>` : ''}</td>${e.useCode === false ? '' : `<td>${esc(x.scan.code)}</td>`}<td>${x.key ? x.correct : '—'}</td><td><b>${fmt(x.score)}</b></td><td class="note">${x.scan.edited ? '✓' : needsReview(x) ? '⚠' : ''}</td></tr>`).join('')}
@@ -445,6 +506,7 @@ async function pageResults(id: string) {
   app.querySelectorAll<HTMLImageElement>('img[data-img]').forEach(im => { const sc = all.find(x => x.id === im.dataset.img); if (sc?.nameImage) im.src = URL.createObjectURL(sc.nameImage); });
   $<HTMLInputElement>('#flt').onchange = ev => { sessionStorage.setItem('flt', (ev.target as HTMLInputElement).checked ? '1' : '0'); route(); };
   $('#xl').onclick = () => exportExcel(e, g);
+  $('#finish').onclick = () => finishAndSend(e, g);
 }
 
 /* ============ Chi tiết một bài ============ */
@@ -548,6 +610,9 @@ async function pageReport(id: string) {
 function pageSettings() {
   app.innerHTML = header('Cài đặt', '#/') + `
   <main>
+    <section class="card staff"><b>👥 Nhân sự chấm bài</b><span class="muted small">Email của người chấm dùng để nhận báo cáo khi bấm “Hoàn tất & gửi”.</span>
+      ${graders.all().map(x => `<div class="staff-row"><div><b>${esc(x.name)}</b><small>${esc(x.email)}</small></div><button class="link" data-ge="${x.id}">Sửa</button><button class="link danger" data-gd="${x.id}">Xoá</button></div>`).join('') || '<p class="muted small">Chưa có ai.</p>'}
+      <button class="big" id="g-add">＋ Thêm người chấm</button></section>
     <button class="big" id="bk">⬇ Sao lưu dữ liệu (file .json)</button>
     <label class="big">⬆ Khôi phục từ file<input type="file" accept=".json,application/json" id="rs" hidden></label>
     <a class="big" href="#/debug">🔍 Trang kiểm tra nhận diện (debug)</a>
@@ -555,6 +620,9 @@ function pageSettings() {
     <p class="muted center">Uranus Scan · mẫu phiếu: ${esc(template.name)}</p>
     ${FOOTER}
   </main>`;
+  $('#g-add').onclick = () => graderForm();
+  app.querySelectorAll<HTMLElement>('[data-ge]').forEach(b => b.onclick = () => graderForm(undefined, graders.get(b.dataset.ge)));
+  app.querySelectorAll<HTMLElement>('[data-gd]').forEach(b => b.onclick = () => { const x = graders.get(b.dataset.gd)!; if (confirm(`Xoá ${x.name}?`)) { graders.save(graders.all().filter(y => y.id !== x.id)); route(); } });
   $('#bk').onclick = async () => {
     const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     await saveFile(await backup(), `uranus-omr-saoluu-${ds}.json`);

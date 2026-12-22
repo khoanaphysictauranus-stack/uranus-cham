@@ -2,7 +2,8 @@ import * as XLSX from 'xlsx';
 import { saveFile, type Exam } from './db';
 import { stats, comments, perCode, difficulty, discLabel, band, bySbd, type Graded, type Stats } from './grading';
 
-export async function exportExcel(e: Exam, graded: Graded[]) {
+// Tạo file Excel (dùng cho cả tải về và gửi email)
+export function buildExcel(e: Exam, graded: Graded[]): { buf: ArrayBuffer; name: string } {
   const g = graded.slice().sort((a, b) => bySbd(a.scan, b.scan));
   const n = e.numQuestions;
   const head = ['STT', 'SBD', 'Họ tên', 'Thứ tự quét', 'Mã đề', 'Số câu đúng', 'Điểm', 'Xếp loại', 'Ghi chú', ...Array.from({ length: n }, (_, i) => 'Câu ' + (i + 1))];
@@ -40,5 +41,9 @@ export async function exportExcel(e: Exam, graded: Graded[]) {
   }
   const safe = e.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'ket-qua';
   const buf = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  await saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `Bang diem ${safe}.xlsx`);
+  return { buf, name: `Bang diem ${safe}.xlsx` };
+}
+export async function exportExcel(e: Exam, graded: Graded[]) {
+  const { buf, name } = buildExcel(e, graded);
+  await saveFile(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
 }

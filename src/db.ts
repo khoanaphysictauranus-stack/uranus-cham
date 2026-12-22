@@ -3,6 +3,8 @@ export interface Exam {
   id: string; name: string; numQuestions: number; totalScore: number;
   keys: Record<string, string[]>;   // mã đề -> đáp án
   className?: string; teacher?: string; note?: string; noteSig?: string; useCode?: boolean; /* mặc định: dùng mã đề */
+  grader?: string; /* id người chấm */
+  sentMailAt?: number;
   share?: { code: string; token?: string; role: 'owner' | 'member'; v: number; pending?: boolean; sentAt?: number; sentCount?: number }; createdAt: number;
 }
 export interface Scan {
@@ -29,6 +31,13 @@ function db() {
 }
 function req<T>(r: IDBRequest<T>) { return new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function store(name: string, mode: IDBTransactionMode = 'readonly') { return (await db()).transaction(name, mode).objectStore(name); }
+// Nhân sự chấm bài (tên + email), lưu trên máy
+export interface Grader { id: string; name: string; email: string }
+export const graders = {
+  all(): Grader[] { try { return JSON.parse(localStorage.getItem('graders') || '[]'); } catch { return []; } },
+  save(list: Grader[]) { try { localStorage.setItem('graders', JSON.stringify(list)); } catch { } },
+  get(id?: string) { return id ? graders.all().find(g => g.id === id) : undefined; },
+};
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 export const exams = {
@@ -65,11 +74,12 @@ export async function backup(): Promise<Blob> {
   const ex = await exams.all(), all: any[] = [];
   for (const e of ex) for (const s of await scans.byExam(e.id))
     all.push({ ...s, image: s.image ? await b2u(s.image) : undefined, nameImage: s.nameImage ? await b2u(s.nameImage) : undefined });
-  return new Blob([JSON.stringify({ app: 'uranus-omr', v: 1, exams: ex, scans: all })], { type: 'application/json' });
+  return new Blob([JSON.stringify({ app: 'uranus-omr', v: 1, exams: ex, scans: all, graders: graders.all() })], { type: 'application/json' });
 }
 export async function restore(file: File) {
   const j = JSON.parse(await file.text()); if (j.app !== 'uranus-omr') throw new Error('File không đúng định dạng');
   for (const e of j.exams) await exams.put(e);
+  if (Array.isArray(j.graders)) { const cur = graders.all(); for (const g of j.graders) if (!cur.some(c => c.id === g.id)) cur.push(g); graders.save(cur); }
   for (const s of j.scans) await scans.put({ ...s, image: s.image ? await u2b(s.image) : undefined, nameImage: s.nameImage ? await u2b(s.nameImage) : undefined });
   return { exams: j.exams.length, scans: j.scans.length };
 }

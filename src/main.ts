@@ -3,7 +3,9 @@ import { exams, scans, uid, backup, restore, saveFile, graders, type Exam, type 
 import { grade, needsReview, fmt, stats, comments, perCode, difficulty, discLabel, band, label, bySbd, BANDS, KEY_ALL, type Graded } from './grading';
 import { detect, read, fileToImageData, template } from './omr/client';
 import { beep, unlockAudio } from './feedback';
-import { exportExcel, buildExcel } from './export';
+// Phần Excel nặng: chỉ tải khi bấm xuất/gửi để app mở nhanh
+const exportExcel = async (...a: Parameters<typeof import('./export').exportExcel>) => (await import('./export')).exportExcel(...a);
+const buildExcel = async (...a: Parameters<typeof import('./export').buildExcel>) => (await import('./export')).buildExcel(...a);
 import { registerSW } from 'virtual:pwa-register';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
 
@@ -133,7 +135,7 @@ async function finishAndSend(e: Exam, g: Graded[]) {
   const btn = document.getElementById('finish') as HTMLButtonElement | null; if (btn) { btn.disabled = true; btn.textContent = 'Đang gửi email…'; }
   try {
     const st = stats(e, g), groups = st ? perCode(e, g) : null;
-    const { buf } = buildExcel(e, g);
+    const { buf } = await buildExcel(e, g);
     let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
     const sig = st ? `${st.n}|${st.mean.toFixed(3)}` : '';
     const body = {

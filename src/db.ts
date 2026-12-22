@@ -5,6 +5,7 @@ export interface Exam {
   className?: string; teacher?: string; note?: string; noteSig?: string; useCode?: boolean; /* mặc định: dùng mã đề */
   grader?: string; /* id người chấm */
   sentMailAt?: number;
+  backupAt?: number;
   share?: { code: string; token?: string; role: 'owner' | 'member'; v: number; pending?: boolean; sentAt?: number; sentCount?: number }; createdAt: number;
 }
 export interface Scan {

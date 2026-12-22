@@ -7,6 +7,7 @@ import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
 import { graderForm } from './staff';
+import { requestCode, fetchBackups, importBackups } from '../cloud';
 
 /* ============ Cài đặt ============ */
 export function pageSettings() {
@@ -26,6 +27,7 @@ export function pageSettings() {
     <h2 class="sec">💾 Dữ liệu</h2>
     <div class="group">
       <button class="grow" id="bk"><span class="ic">⬇</span><div class="gtxt"><b>Sao lưu dữ liệu</b><small>Lưu toàn bộ bài, phiếu và nhân sự ra file .json</small></div><span class="go">›</span></button>
+      <button class="grow" id="cloud-rs"><span class="ic">☁</span><div class="gtxt"><b>Khôi phục từ kho</b><small>Lấy lại bài đã chấm khi đổi máy: nhập email người chấm, nhận mã qua email</small></div><span class="go">›</span></button>
       <label class="grow"><span class="ic">⬆</span><div class="gtxt"><b>Khôi phục từ file</b><small>Nạp lại từ file sao lưu, kể cả từ máy khác</small></div><span class="go">›</span><input type="file" accept=".json,application/json" id="rs" hidden></label>
     </div>
     <div class="tipcard install"><div class="empty-ic">🔒</div><p><b>Dữ liệu chỉ lưu trên máy này.</b> Nên sao lưu sau mỗi đợt chấm.<br><span class="muted">Trên iPhone, hãy cài app ra màn hình chính để Safari không tự xoá dữ liệu.</span></p></div>
@@ -41,6 +43,7 @@ export function pageSettings() {
   storageInfo().then(t => { const el = document.getElementById('set-storage'); if (el) el.textContent = t.text; });
   exams.all().then(l => { const el = document.getElementById('set-n'); if (el) el.textContent = String(l.length); });
   $('#g-add').onclick = () => graderForm();
+  $('#cloud-rs').onclick = () => cloudRestore();
   app.querySelectorAll<HTMLElement>('[data-ge]').forEach(b => b.onclick = () => graderForm(undefined, graders.get(b.dataset.ge)));
   app.querySelectorAll<HTMLElement>('[data-gd]').forEach(b => b.onclick = () => { const x = graders.get(b.dataset.gd)!; if (confirm(`Xoá ${x.name}?`)) { graders.save(graders.all().filter(y => y.id !== x.id)); nav.route(); } });
   $('#bk').onclick = async () => {
@@ -96,4 +99,42 @@ export async function storageInfo() {
     const ratio = est.usage / est.quota;
     return { text: `${mb(est.usage)} / ${mb(est.quota)} (${Math.round(ratio * 100)}%)${ratio > 0.8 ? ' · gần đầy, nên sao lưu và xoá bài cũ' : ''}`, ratio };
   } catch { return { text: 'Không xác định', ratio: 0 }; }
+}
+
+// Khôi phục bảng điểm từ kho: email -> mã 6 số gửi về email -> chọn bài -> nạp vào máy
+function cloudRestore() {
+  const gl = graders.all();
+  const s = sheet(`<h2>☁ Khôi phục từ kho</h2>
+    <p class="muted">Bài được tự sao lưu mỗi lần bấm “Hoàn tất &amp; gửi”. Nhập email người chấm, web sẽ gửi mã 6 số về email đó.</p>
+    <label>Email người chấm<input id="cr-mail" type="email" inputmode="email" autocapitalize="off" value="${esc(gl.length === 1 ? gl[0].email : '')}" placeholder="ten@gmail.com" list="cr-list"></label>
+    <datalist id="cr-list">${gl.map(x => `<option value="${esc(x.email)}">${esc(x.name)}</option>`).join('')}</datalist>
+    <button class="big primary" id="cr-send">📧 Gửi mã về email</button>
+    <div id="cr-step2" hidden>
+      <label>Mã 6 số trong email<input id="cr-code" class="codebox" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••"></label>
+      <button class="big primary" id="cr-ok">Xem các bài đã sao lưu</button>
+    </div>
+    <div id="cr-list-out"></div>`);
+  const mail = () => $<HTMLInputElement>('#cr-mail', s).value.trim();
+  $('#cr-send', s).onclick = async ev => {
+    const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang gửi…';
+    try { await requestCode(mail()); toast('Đã gửi mã. Kiểm tra hộp thư (cả mục Spam)', 4000); $('#cr-step2', s).hidden = false; b.textContent = '📧 Gửi lại mã'; setTimeout(() => $<HTMLInputElement>('#cr-code', s).focus(), 50); }
+    catch (err: any) { toast(err.message, 4000); b.textContent = '📧 Gửi mã về email'; }
+    b.disabled = false;
+  };
+  $('#cr-ok', s).onclick = async ev => {
+    const b = ev.currentTarget as HTMLButtonElement; b.disabled = true;
+    try {
+      const items = await fetchBackups(mail(), $<HTMLInputElement>('#cr-code', s).value);
+      const out = $('#cr-list-out', s);
+      if (!items.length) { out.innerHTML = '<p class="warn">Chưa có bài nào được sao lưu với email này.</p>'; b.disabled = false; return; }
+      items.sort((a, b2) => b2.at - a.at);
+      out.innerHTML = `<p><b>${items.length} bài đã sao lưu:</b></p>${items.map((it, i) => `<label class="chk"><input type="checkbox" data-bi="${i}" checked> ${esc(it.exam.name)} · ${it.scans.length} bài · ${new Date(it.at).toLocaleDateString('vi-VN')}</label>`).join('')}
+        <button class="big primary" id="cr-import">⬇ Khôi phục các bài đã chọn</button><p class="muted small">Ảnh phiếu không được sao lưu; điểm, đáp án và tên vẫn đầy đủ.</p>`;
+      $('#cr-step2', s).hidden = true;
+      $('#cr-import', s).onclick = async () => {
+        const pick = items.filter((_, i) => (s.querySelector(`[data-bi="${i}"]`) as HTMLInputElement).checked);
+        const r = await importBackups(pick, mail()); s.remove(); toast(`Đã khôi phục ${r.exams} bài kiểm tra, ${r.scans} phiếu`, 4000); nav.route();
+      };
+    } catch (err: any) { toast(err.message, 4000); b.disabled = false; }
+  };
 }

@@ -11,7 +11,7 @@ import { pageSettings, pageDebug } from './pages/settings';
 import { normCode } from './share';
 import { pageLogin } from './pages/login';
 import { session } from './auth';
-import { startSync, syncState } from './sync';
+import { startSync, syncState, syncNow, migrateLocal, refreshStaff } from './sync';
 
 import { outbox } from './net';
 import { toast } from './ui';
@@ -68,6 +68,7 @@ syncState.onRemoteChange = () => {
   route();
 };
 window.addEventListener('hashchange', () => { refreshLater = false; });
-if (session.get()) startSync();
+// Không cần đăng nhập: lần đầu mở thì đưa dữ liệu cũ trên máy lên kho chung, rồi đồng bộ
+refreshStaff().then(() => migrateLocal()).catch(() => {}).finally(() => { startSync(); syncNow(); });
 window.addEventListener('hashchange', route);
 route();

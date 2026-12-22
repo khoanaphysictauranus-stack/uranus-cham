@@ -13,9 +13,9 @@ import { pickGrader } from './staff';
 export async function pageScan(id: string, mode: 'key' | 'sheet') {
   let e = (await exams.get(id))!; if (!e) return go('#/');
   if (!graders.get(e.grader)) {
-    // Người chấm mặc định = người đang đăng nhập
+    // Bắt buộc chọn người chấm trước khi quét
     const chosen = await pickGrader(e);
-    if (!chosen) return go('#/login');
+    if (!chosen) return go('#/e/' + id);
     e = (await exams.get(id))!;
   }
   setCtx(e);

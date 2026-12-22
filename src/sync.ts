@@ -75,7 +75,7 @@ export async function syncNow() {
     if (n) syncState.onRemoteChange(n);
   } catch (e: any) {
     syncState.error = e?.message || 'Lỗi đồng bộ';
-    if (e instanceof NetError && e.status === 401) { session.clear(); location.hash = '#/login'; }
+    if (e instanceof NetError && e.status === 401) { /* không còn đăng nhập */ }
   } finally { busy = false; }
 }
 
@@ -91,7 +91,7 @@ export async function migrateLocal() {
     for (const s of await scans.byExam(e.id)) changes.mark(`s:${e.id}:${s.id}`);
   }
   // quản trị: đưa danh sách người chấm cũ lên danh sách nhân sự chung
-  if (session.isAdmin() && legacy.length) await api('staff', { method: 'POST', body: JSON.stringify({ action: 'bulk', list: legacy.map(x => ({ email: x.email, name: x.name })) }) }).catch(() => {});
+  if (legacy.length) await api('staff', { method: 'POST', body: JSON.stringify({ action: 'bulk', list: legacy.map(x => ({ email: x.email, name: x.name })) }) }).catch(() => {});
   localStorage.setItem('migrated', '1');
   return n;
 }

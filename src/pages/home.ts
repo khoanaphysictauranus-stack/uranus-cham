@@ -97,9 +97,14 @@ export function examForm(e?: Exam) {
     <div class="row2"><label>Số câu<input id="f-n" type="number" inputmode="numeric" min="1" max="40" value="${e?.numQuestions ?? 40}"></label>
     <label>Thang điểm<input id="f-t" type="number" inputmode="decimal" value="${e?.totalScore ?? 10}"></label></div>
     <label>Lớp (không bắt buộc)<input id="f-c" value="${esc(e?.className ?? '')}"></label>
+    <label>Người chấm <span class="danger">*</span><select id="f-g"><option value="">— Chọn người chấm —</option>${graders.all().map(g => `<option value="${esc(g.id)}" ${g.id === e?.grader ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}<option value="__add">＋ Thêm người chấm…</option></select></label>
+    <p class="muted small" id="f-gerr" hidden style="color:#b3123d">Chọn người chấm để quét bài và nhận email báo cáo.</p>
     <label class="switch-row">Dùng mã đề<input type="checkbox" id="f-code" class="switch" ${e?.useCode === false ? '' : 'checked'}></label>
     <button class="big primary" id="f-ok">Lưu</button>`);
+  const gsel = $<HTMLSelectElement>('#f-g', s);
+  gsel.onchange = () => { if (gsel.value === '__add') { gsel.value = ''; graderForm(g => { gsel.insertAdjacentHTML('afterbegin', ''); const o = new Option(g.name, g.id, true, true); gsel.add(o, gsel.options.length - 1); }); } $('#f-gerr', s).hidden = true; gsel.style.borderColor = ''; };
   $('#f-ok', s).onclick = async () => {
+    if (!gsel.value) { $('#f-gerr', s).hidden = false; gsel.style.borderColor = '#b3123d'; gsel.focus(); return; }
     const n = Math.max(1, Math.min(40, parseInt($<HTMLInputElement>('#f-n', s).value) || 40));
     const ex: Exam = e ? { ...e } : { id: uid(), name: '', numQuestions: 40, totalScore: 10, keys: {}, createdAt: Date.now() };
     ex.name = $<HTMLInputElement>('#f-name', s).value.trim() || 'Bài kiểm tra';
@@ -108,7 +113,7 @@ export function examForm(e?: Exam) {
     const useCode = $<HTMLInputElement>('#f-code', s).checked;
     if (ex.useCode !== false && !useCode) { const ks = Object.keys(ex.keys); if (ks.length) ex.keys = { [KEY_ALL]: ex.keys[ks[0]] }; }
     if (ex.useCode === false && useCode && ex.keys[KEY_ALL]) ex.keys = {};
-    ex.useCode = useCode;
+    ex.useCode = useCode; ex.grader = gsel.value;
     await exams.put(ex); s.remove(); if (e) syncShare(ex.id); e ? nav.route() : go('#/e/' + ex.id);
   };
 }

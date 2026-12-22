@@ -12,7 +12,7 @@ import { syncNow, syncState, pendingCount, logout, refreshStaff, staffAction } f
 
 /* ============ Cài đặt ============ */
 export function pageSettings() {
-  const gl = graders.all(), me = session.user()!, admin = session.isAdmin();
+  const gl = graders.all(), admin = true;
   const ini = (n: string) => esc((n.trim().split(/\s+/).pop() || '?').charAt(0).toUpperCase());
   const ago = (t: number) => !t ? 'chưa' : Date.now() - t < 60e3 ? 'vừa xong' : Math.round((Date.now() - t) / 60e3) + ' phút trước';
   app.innerHTML = `
@@ -21,16 +21,14 @@ export function pageSettings() {
     <div class="hero-kpi two"><div><b>${gl.length}</b><small>nhân sự</small></div><div><b id="set-n">…</b><small>bài kiểm tra</small></div></div>
   </section>
   <main class="home">
-    <h2 class="sec">👤 Tài khoản</h2>
+    <h2 class="sec">☁ Đồng bộ</h2>
     <div class="group">
-      <div class="grow"><span class="av">${ini(me.name)}</span><div class="gtxt"><b>${esc(me.name)}</b><small>${esc(me.email)} · ${admin ? 'Quản trị' : 'Người chấm'}</small></div></div>
       <button class="grow" id="sync-now"><span class="ic">🔄</span><div class="gtxt"><b>Đồng bộ ngay</b><small id="sync-st">${pendingCount() ? `⏳ ${pendingCount()} thay đổi chờ đẩy lên` : '✓ Đã đồng bộ ' + ago(syncState.lastOk)}${syncState.error ? ' · ' + esc(syncState.error) : ''}</small></div><span class="go">›</span></button>
-      <button class="grow" id="logout"><span class="ic">🚪</span><div class="gtxt"><b class="danger">Đăng xuất</b><small>Xoá dữ liệu tạm trên máy này (dữ liệu chung vẫn còn trên kho)</small></div></button>
     </div>
-    <h2 class="sec">👥 Nhân sự chấm bài ${admin ? '' : '<small class="muted">(quản trị quản lý)</small>'}</h2>
+    <h2 class="sec">👥 Nhân sự chấm bài</h2>
     <div class="group">
       ${gl.map(x => `<div class="grow"><span class="av">${ini(x.name)}</span><div class="gtxt"><b>${esc(x.name)}${x.role === 'admin' ? ' <small class="chip">Quản trị</small>' : ''}</b><small>${esc(x.email)}</small></div>${admin && x.role !== 'admin' ? `<button class="link" data-ge="${esc(x.email)}">Sửa</button><button class="link danger" data-gd="${esc(x.email)}">Xoá</button>` : ''}</div>`).join('') || '<div class="grow"><div class="gtxt"><small>Đang tải danh sách…</small></div></div>'}
-      ${admin ? '<button class="grow add" id="g-add"><span class="av plus">＋</span><div class="gtxt"><b>Thêm người chấm</b><small>Người được thêm đăng nhập bằng email của họ</small></div><span class="go">›</span></button>' : ''}
+      ${admin ? '<button class="grow add" id="g-add"><span class="av plus">＋</span><div class="gtxt"><b>Thêm người chấm</b><small>Báo cáo điểm gửi về email người chấm</small></div><span class="go">›</span></button>' : ''}
     </div>
     <h2 class="sec">💾 Dữ liệu</h2>
     <div class="group">
@@ -51,14 +49,9 @@ export function pageSettings() {
   exams.all().then(l => { const el = document.getElementById('set-n'); if (el) el.textContent = String(l.length); });
   refreshStaff().then(l => { if (JSON.stringify(l.map((x: any) => x.email + x.name)) !== JSON.stringify(gl.map(x => x.email + x.name)) && location.hash === '#/settings') nav.route(); });
   $('#sync-now').onclick = async () => { const el = $('#sync-st'); el.textContent = 'Đang đồng bộ…'; await syncNow(); el.textContent = syncState.error ? '⚠ ' + syncState.error : (pendingCount() ? `⏳ ${pendingCount()} thay đổi chờ đẩy lên` : '✓ Đã đồng bộ vừa xong'); };
-  $('#logout').onclick = async () => {
-    const p = pendingCount();
-    if (!confirm(p && !navigator.onLine ? `Còn ${p} thay đổi CHƯA đẩy lên vì đang mất mạng. Đăng xuất bây giờ sẽ MẤT các thay đổi này. Vẫn đăng xuất?` : 'Đăng xuất khỏi máy này?')) return;
-    await logout(); go('#/login');
-  };
   $('#g-add')?.addEventListener('click', () => graderForm());
   app.querySelectorAll<HTMLElement>('[data-ge]').forEach(b => b.onclick = () => graderForm(undefined, graders.get(b.dataset.ge)));
-  app.querySelectorAll<HTMLElement>('[data-gd]').forEach(b => b.onclick = async () => { const x = graders.get(b.dataset.gd)!; if (!confirm(`Xoá ${x.name} khỏi nhân sự? Người này sẽ không đăng nhập được nữa.`)) return; try { await staffAction({ action: 'remove', email: x.email }); nav.route(); } catch (err: any) { toast(err.message, 3500); } });
+  app.querySelectorAll<HTMLElement>('[data-gd]').forEach(b => b.onclick = async () => { const x = graders.get(b.dataset.gd)!; if (!confirm(`Xoá ${x.name} khỏi nhân sự? `)) return; try { await staffAction({ action: 'remove', email: x.email }); nav.route(); } catch (err: any) { toast(err.message, 3500); } });
   $('#bk').onclick = async () => {
     const d = new Date(), ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     await saveFile(await backup(), `uranus-scan-saoluu-${ds}.json`);

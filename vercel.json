@@ -1,5 +1,24 @@
 {
  "framework": "vite",
- "crons": [{ "path": "/api/cleanup", "schedule": "17 20 * * *" }],
- "headers": [{ "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
+ "crons": [
+  {
+   "path": "/api/cleanup",
+   "schedule": "17 20 * * *"
+  },
+  {
+   "path": "/api/daily-report",
+   "schedule": "0 1 * * *"
+  }
+ ],
+ "headers": [
+  {
+   "source": "/sw.js",
+   "headers": [
+    {
+     "key": "Cache-Control",
+     "value": "no-cache"
+    }
+   ]
+  }
+ ]
 }

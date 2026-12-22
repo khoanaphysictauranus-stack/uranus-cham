@@ -10,6 +10,17 @@ import { registerSW } from 'virtual:pwa-register';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from './share';
 
 registerSW({ immediate: true });
+
+// ===== Tự báo lỗi về email quản trị (lọc trùng trong phiên, bỏ qua lỗi vô hại) =====
+const reported = new Set<string>();
+function reportError(message: string, stack = '') {
+  if (!message || !navigator.onLine) return;
+  if (/ResizeObserver loop|Script error\.?$|extension:\/\/|AbortError|NotAllowedError|The user aborted/i.test(message + stack)) return;
+  const key = message.slice(0, 120); if (reported.has(key) || reported.size > 20) return; reported.add(key);
+  fetch('api/report-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: message.slice(0, 500), stack: stack.slice(0, 2000), url: location.hash || '/' }), keepalive: true }).catch(() => {});
+}
+window.addEventListener('error', ev => reportError(String(ev.message || ev.error?.message || 'Lỗi không rõ'), String(ev.error?.stack || `${ev.filename}:${ev.lineno}`)));
+window.addEventListener('unhandledrejection', ev => { const r: any = ev.reason; reportError(String(r?.message || r || 'Promise lỗi'), String(r?.stack || '')); });
 navigator.storage?.persist?.();
 
 const app = document.getElementById('app')!;

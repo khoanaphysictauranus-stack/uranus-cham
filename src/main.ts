@@ -610,18 +610,33 @@ async function pageReport(id: string) {
 
 /* ============ Cài đặt ============ */
 function pageSettings() {
-  app.innerHTML = header('Cài đặt', '#/') + `
-  <main>
-    <section class="card staff"><b>👥 Nhân sự chấm bài</b><span class="muted small">Email của người chấm dùng để nhận báo cáo khi bấm “Hoàn tất & gửi”.</span>
-      ${graders.all().map(x => `<div class="staff-row"><div><b>${esc(x.name)}</b><small>${esc(x.email)}</small></div><button class="link" data-ge="${x.id}">Sửa</button><button class="link danger" data-gd="${x.id}">Xoá</button></div>`).join('') || '<p class="muted small">Chưa có ai.</p>'}
-      <button class="big" id="g-add">＋ Thêm người chấm</button></section>
-    <button class="big" id="bk">⬇ Sao lưu dữ liệu (file .json)</button>
-    <label class="big">⬆ Khôi phục từ file<input type="file" accept=".json,application/json" id="rs" hidden></label>
-    <a class="big" href="#/debug">🔍 Trang kiểm tra nhận diện (debug)</a>
-    <p class="hint">Dữ liệu chỉ lưu trên máy này. Nên sao lưu sau mỗi đợt chấm. Trên iPhone, hãy cài app ra màn hình chính để dữ liệu không bị Safari tự xoá.</p>
-    <p class="muted center">Uranus Scan · mẫu phiếu: ${esc(template.name)}</p>
+  const gl = graders.all();
+  const ini = (n: string) => esc((n.trim().split(/\s+/).pop() || '?').charAt(0).toUpperCase());
+  app.innerHTML = `
+  <section class="hero hero-sm">
+    <div class="hero-top"><a class="back-light" href="#/" aria-label="Quay lại">‹</a><img class="logo-img" src="logo-mark.png" alt=""><div class="brand"><small>PHẦN MỀM CHẤM TRẮC NGHIỆM</small><b>Cài đặt</b></div></div>
+    <div class="hero-kpi two"><div><b>${gl.length}</b><small>người chấm</small></div><div><b id="set-n">…</b><small>bài kiểm tra trên máy</small></div></div>
+  </section>
+  <main class="home">
+    <h2 class="sec">👥 Nhân sự chấm bài</h2>
+    <div class="group">
+      ${gl.map(x => `<div class="grow"><span class="av">${ini(x.name)}</span><div class="gtxt"><b>${esc(x.name)}</b><small>${esc(x.email)}</small></div><button class="link" data-ge="${x.id}">Sửa</button><button class="link danger" data-gd="${x.id}">Xoá</button></div>`).join('') || '<div class="grow empty-row"><span class="av ghost">?</span><div class="gtxt"><b>Chưa có người chấm</b><small>Thêm tên và email để nhận báo cáo khi bấm “Hoàn tất &amp; gửi”</small></div></div>'}
+      <button class="grow add" id="g-add"><span class="av plus">＋</span><div class="gtxt"><b>Thêm người chấm</b></div><span class="go">›</span></button>
+    </div>
+    <h2 class="sec">💾 Dữ liệu</h2>
+    <div class="group">
+      <button class="grow" id="bk"><span class="ic">⬇</span><div class="gtxt"><b>Sao lưu dữ liệu</b><small>Lưu toàn bộ bài, phiếu và nhân sự ra file .json</small></div><span class="go">›</span></button>
+      <label class="grow"><span class="ic">⬆</span><div class="gtxt"><b>Khôi phục từ file</b><small>Nạp lại từ file sao lưu, kể cả từ máy khác</small></div><span class="go">›</span><input type="file" accept=".json,application/json" id="rs" hidden></label>
+    </div>
+    <div class="tipcard install"><div class="empty-ic">🔒</div><p><b>Dữ liệu chỉ lưu trên máy này.</b> Nên sao lưu sau mỗi đợt chấm.<br><span class="muted">Trên iPhone, hãy cài app ra màn hình chính để Safari không tự xoá dữ liệu.</span></p></div>
+    <h2 class="sec">🛠 Công cụ</h2>
+    <div class="group">
+      <a class="grow" href="#/debug"><span class="ic">🔍</span><div class="gtxt"><b>Kiểm tra nhận diện</b><small>Soi ảnh phiếu sau khi nắn phẳng và độ đậm từng ô</small></div><span class="go">›</span></a>
+      <div class="grow"><span class="ic">📄</span><div class="gtxt"><b>Mẫu phiếu</b><small>${esc(template.name)}</small></div></div>
+    </div>
     ${FOOTER}
   </main>`;
+  exams.all().then(l => { const el = document.getElementById('set-n'); if (el) el.textContent = String(l.length); });
   $('#g-add').onclick = () => graderForm();
   app.querySelectorAll<HTMLElement>('[data-ge]').forEach(b => b.onclick = () => graderForm(undefined, graders.get(b.dataset.ge)));
   app.querySelectorAll<HTMLElement>('[data-gd]').forEach(b => b.onclick = () => { const x = graders.get(b.dataset.gd)!; if (confirm(`Xoá ${x.name}?`)) { graders.save(graders.all().filter(y => y.id !== x.id)); route(); } });

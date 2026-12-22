@@ -172,3 +172,24 @@ input.switch:checked { background: var(--ok); } input.switch:checked::after { tr
 .staff { gap: 8px; } .staff-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
 .staff-row > div { flex: 1; min-width: 0; display: flex; flex-direction: column; } .staff-row small { color: var(--mut); overflow: hidden; text-overflow: ellipsis; }
 .sheet .big small { font-weight: 400; margin-left: 4px; }
+
+/* ---- Cài đặt cùng tông trang chủ ---- */
+.hero-sm { padding-bottom: 18px; }
+.hero-sm .hero-top { margin-bottom: 14px; }
+.back-light { color: #fff; font-size: 32px; line-height: 1; text-decoration: none; padding: 0 4px 0 0; }
+.hero-kpi.two { grid-template-columns: repeat(2, 1fr); margin-bottom: 0; }
+.group { background: #fff; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px #0000000d; }
+.grow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 0; border-top: 1px solid var(--line); background: #fff; text-align: left; text-decoration: none; color: var(--ink); font: inherit; cursor: pointer; min-height: 60px; }
+.group > .grow:first-child { border-top: 0; }
+.grow .gtxt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.grow .gtxt b { font-size: 16px; } .grow .gtxt small { color: var(--mut); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.grow .go { font-size: 24px; color: #d6d3d1; }
+.grow .ic, .grow .av { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; font-size: 18px; }
+.grow .ic { background: var(--o2); color: var(--o); }
+.grow .av { border-radius: 50%; background: var(--o); color: #fff; font-weight: 800; }
+.grow .av.ghost { background: #f5f5f4; color: var(--mut); }
+.grow .av.plus { background: var(--o2); color: var(--o); font-size: 22px; }
+.grow.add .gtxt b { color: var(--o); }
+.grow.empty-row { cursor: default; }
+.grow .link { padding: 6px 4px; }
+label.grow { flex-direction: row; color: var(--ink); font-size: inherit; }

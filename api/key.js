@@ -3,7 +3,6 @@
 // GET    ?code=XXXXXX           -> {v, exam, at}
 // DELETE {code, token}          -> ngừng chia sẻ, xoá mã và kết quả (chỉ người tạo)
 import { normCode, validCode, newCode, newToken, hash, latestKey, writeKey, cleanExam, send, sameOrigin, tooBig, deleteCode } from './_lib.js';
-import { list } from '@vercel/blob';
 
 export default async function handler(req, res) {
   try {
@@ -26,7 +25,7 @@ export default async function handler(req, res) {
     if (req.method === 'POST') {
       const exam = cleanExam(req.body?.exam);
       let code = '';
-      for (let i = 0; i < 6; i++) { const c = newCode(); const { blobs } = await list({ prefix: `keys/${c}/`, limit: 1 }); if (!blobs.length) { code = c; break; } }
+      for (let i = 0; i < 6; i++) { const c = newCode(); if (!(await latestKey(c))) { code = c; break; } }
       if (!code) return send(res, 503, { error: 'Thử lại sau' });
       const token = newToken();
       await writeKey(code, { v: 1, exam, tokenHash: hash(token), at: Date.now() });

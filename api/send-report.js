@@ -1,8 +1,7 @@
 // POST {to, grader, exam, summary, comments, file:{name, base64}} -> gửi email báo cáo điểm cho người chấm
 // Cấu hình trên Vercel: GMAIL_USER (địa chỉ Gmail gửi đi), GMAIL_APP_PASSWORD (mật khẩu ứng dụng 16 ký tự)
 import nodemailer from 'nodemailer';
-import { put, list } from '@vercel/blob';
-import { send, sameOrigin, tooBig } from './_lib.js';
+import { send, sameOrigin, tooBig, bump, today } from './_lib.js';
 
 const DAILY_CAP = 150;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,9 +22,8 @@ export default async function handler(req, res) {
     const raw = Buffer.from(String(b.file?.base64 || ''), 'base64');
     if (raw.length < 100 || raw.length > 2_000_000 || raw[0] !== 0x50 || raw[1] !== 0x4b) return send(res, 400, { error: 'File Excel không hợp lệ' });
     // Giới hạn số thư mỗi ngày (chống lạm dụng)
-    const day = new Date().toISOString().slice(0, 10);
-    const { blobs } = await list({ prefix: `mail/${day}/`, limit: DAILY_CAP + 1 });
-    if (blobs.length >= DAILY_CAP) return send(res, 429, { error: 'Đã đạt giới hạn gửi email hôm nay' });
+    const day = today();
+    if (!(await bump(`mail/${day}.json`, DAILY_CAP))) return send(res, 429, { error: 'Đã đạt giới hạn gửi email hôm nay' });
 
     const ex = b.exam || {}, sm = b.summary || {}, grader = String(b.grader || '').slice(0, 60);
     const name = String(ex.name || 'Bài kiểm tra').slice(0, 120);
@@ -50,7 +48,6 @@ ${b.comments ? `<p><b>Nhận xét:</b></p><div style="white-space:pre-line;backg
       from: `"Uranus Scan" <${user}>`, to, subject: `[Uranus Scan] Kết quả: ${name}`.slice(0, 180), html,
       attachments: [{ filename: safeFile, content: raw, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }],
     });
-    await put(`mail/${day}/${Date.now()}.json`, JSON.stringify({ to: to.replace(/(.).*@/, '$1***@'), at: Date.now() }), { access: 'private', addRandomSuffix: true, contentType: 'application/json' });
     return send(res, 200, { ok: true });
   } catch (e) {
     const m = String(e?.message || e);

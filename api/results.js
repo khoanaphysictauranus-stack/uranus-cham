@@ -21,7 +21,7 @@ export default async function handler(req, res) {
       if (!(await latestKey(code))) return send(res, 404, { error: 'Không tìm thấy mã này' });
       const scans = (req.body?.scans || []).slice(0, 500).map(clean);
       const doc = { device, sender: String(req.body?.sender || '').slice(0, 60), at: Date.now(), scans };
-      await put(`results/${code}/${device}/${Date.now()}.json`, JSON.stringify(doc), PUT_OPTS);
+      await put(`results/${code}/${device}.json`, JSON.stringify(doc), { ...PUT_OPTS, allowOverwrite: true }); // mỗi người 1 file, ghi đè bản mới
       return send(res, 200, { ok: true, count: scans.length });
     }
     if (req.method === 'GET') {
@@ -32,7 +32,7 @@ export default async function handler(req, res) {
       if (cur.tokenHash !== hash(req.query.token)) return send(res, 403, { error: 'Chỉ người tạo mã mới gom được kết quả' });
       const { blobs } = await list({ prefix: `results/${code}/` });
       const latest = {};
-      for (const b of blobs) { const dev = b.pathname.split('/')[2]; if (!latest[dev] || b.pathname > latest[dev].pathname) latest[dev] = b; }
+      for (const b of blobs) { const dev = b.pathname.split('/')[2].replace(/\.json$/, ''); if (!latest[dev] || b.pathname > latest[dev].pathname) latest[dev] = b; }
       const out = await Promise.all(Object.values(latest).map(b => readJson(b.pathname)));
       return send(res, 200, { senders: out });
     }

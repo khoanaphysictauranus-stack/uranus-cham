@@ -14,15 +14,27 @@ export const hash = t => crypto.createHash('sha256').update(String(t)).digest('h
 export async function readJson(pathname) { const r = await get(pathname, { access: 'private', useCache: false }); if (!r) throw new Error('Không đọc được dữ liệu'); return new Response(r.stream).json(); }
 export const PUT_OPTS = { access: 'private', addRandomSuffix: false, contentType: 'application/json' };
 
-// Mỗi lần cập nhật ghi 1 file mới keys/CODE/v000N.json (tránh bộ nhớ đệm CDN), đọc bản có số lớn nhất
+// Mỗi mã lưu đúng 1 file keys/CODE/latest.json (ghi đè khi cập nhật) -> đọc thẳng, không phải "tìm trong kho".
+// Kho riêng tư đọc không qua bộ nhớ đệm nên luôn ra bản mới nhất.
+export async function readMaybe(pathname) { try { return await readJson(pathname); } catch { return null; } }
 export async function latestKey(code) {
-  const { blobs } = await list({ prefix: `keys/${code}/` });
+  const doc = await readMaybe(`keys/${code}/latest.json`);
+  if (doc) return doc;
+  // tương thích mã tạo theo cách cũ (nhiều file v000N)
+  const { blobs } = await list({ prefix: `keys/${code}/v` });
   if (!blobs.length) return null;
   blobs.sort((a, b) => a.pathname.localeCompare(b.pathname));
   return readJson(blobs[blobs.length - 1].pathname);
 }
 export async function writeKey(code, doc) {
-  await put(`keys/${code}/v${String(doc.v).padStart(4, '0')}.json`, JSON.stringify(doc), PUT_OPTS);
+  await put(`keys/${code}/latest.json`, JSON.stringify(doc), { ...PUT_OPTS, allowOverwrite: true });
+}
+// Bộ đếm theo ngày lưu trong 1 file (đọc + ghi), thay cho việc liệt kê cả thư mục
+export async function bump(pathname, max) {
+  const cur = (await readMaybe(pathname))?.n || 0;
+  if (cur >= max) return false;
+  await put(pathname, JSON.stringify({ n: cur + 1 }), { ...PUT_OPTS, allowOverwrite: true });
+  return true;
 }
 
 // Kiểm tra dữ liệu bài kiểm tra gửi lên
@@ -78,12 +90,11 @@ export async function logError(err) {
   const day = today();
   const e = { source: String(err.source || 'client').slice(0, 20), message: String(err.message || '').slice(0, 500), stack: String(err.stack || '').slice(0, 2000), url: String(err.url || '').slice(0, 300), screen: String(err.screen || '').slice(0, 60), user: String(err.user || '').slice(0, 60), email: String(err.email || '').slice(0, 120), exam: String(err.exam || '').slice(0, 120), version: String(err.version || '').slice(0, 40), ua: String(err.ua || '').slice(0, 300), at: Date.now() };
   const sig = hash(e.source + '|' + e.message.replace(/\d+/g, '#')).slice(0, 16);
-  const seen = (await list({ prefix: `errors/${day}/${sig}-`, limit: 1 })).blobs.length > 0;
-  await put(`errors/${day}/${sig}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`, JSON.stringify(e), PUT_OPTS);
-  if (seen) return { emailed: false, repeat: true };
-  const sentToday = (await list({ prefix: `errmail/${day}/`, limit: 11 })).blobs.length;
-  if (sentToday >= 10) return { emailed: false, capped: true };
-  await put(`errmail/${day}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.json`, '{}', PUT_OPTS);
+  const path = `errors/${day}/${sig}.json`;
+  const prev = await readMaybe(path);
+  if (prev) return { emailed: false, repeat: true };        // lỗi đã báo hôm nay: không ghi thêm
+  await put(path, JSON.stringify(e), { ...PUT_OPTS, allowOverwrite: true });
+  if (!(await bump(`errmail/${day}.json`, 10))) return { emailed: false, capped: true };
   const ok = await mailAdmin(`[Uranus Scan] ⚠ Lỗi ${e.source === 'server' ? 'máy chủ' : 'trên web'}${e.user ? ' · ' + e.user : ''}: ${e.message.slice(0, 70)}`,
     `<div style="font-family:Arial,sans-serif;max-width:640px"><div style="background:#7a1230;color:#fff;padding:14px 18px;border-radius:12px 12px 0 0"><b>Uranus Scan · Báo lỗi tự động</b></div>
 <div style="border:1px solid #ead6dc;border-top:0;padding:16px 18px;border-radius:0 0 12px 12px">

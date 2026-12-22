@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "accuracy": "tsx tools/accuracy.ts",
-    "calibrate": "tsx tools/calibrate.ts"
+    "calibrate": "tsx tools/calibrate.ts",
+    "typecheck": "tsc -p ."
   },
   "keywords": [],
   "author": "",

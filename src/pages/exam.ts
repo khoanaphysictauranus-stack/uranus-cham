@@ -8,6 +8,8 @@ import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandal
 import { setCtx } from '../errors';
 import { examForm } from './home';
 import { graderForm, pickGrader } from './staff';
+import { NetError, outbox } from '../net';
+outbox.on('results', async id => { const e = await exams.get(id); if (e?.share) await sendResults(e); });
 
 export function shareSheet(e: Exam) {
   const code = e.share!.code, link = shareLink(code);
@@ -74,7 +76,7 @@ export async function pageExam(id: string) {
     let name = senderName();
     if (!name) { name = (prompt('Tên của thầy/cô (để người tạo biết bài của ai):', '') || '').trim(); if (!name) return; senderName(name); }
     const b = ev.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Đang gửi…';
-    try { const n = await sendResults(e); toast(`Đã gửi ${n} bài cho người tạo`); nav.route(); } catch (err: any) { toast(err.message, 3500); b.disabled = false; b.textContent = '📤 Gửi kết quả cho người tạo'; }
+    try { const n = await sendResults(e); outbox.remove('results', e.id); toast(`Đã gửi ${n} bài cho người tạo`); nav.route(); } catch (err: any) { if (err instanceof NetError && err.retryable) { outbox.add('results', e.id); toast('Mạng chập chờn: kết quả sẽ tự gửi khi có mạng ổn định', 4500); nav.route(); } else { toast(err.message, 3500); b.disabled = false; b.textContent = '📤 Gửi kết quả cho người tạo'; } }
   });
   if (e.share?.role === 'owner' && e.share.pending) syncShare(id);
   if (e.share?.role === 'member') checkUpdate(e).then(u => {

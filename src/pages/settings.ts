@@ -33,9 +33,12 @@ export function pageSettings() {
     <div class="group">
       <a class="grow" href="#/debug"><span class="ic">🔍</span><div class="gtxt"><b>Kiểm tra nhận diện</b><small>Soi ảnh phiếu sau khi nắn phẳng và độ đậm từng ô</small></div><span class="go">›</span></a>
       <div class="grow"><span class="ic">📄</span><div class="gtxt"><b>Mẫu phiếu</b><small>${esc(template.name)}</small></div></div>
+      <div class="grow"><span class="ic">📦</span><div class="gtxt"><b>Bộ nhớ app đang dùng</b><small id="set-storage">Đang tính…</small></div></div>
+      <div class="grow"><span class="ic">🏷</span><div class="gtxt"><b>Phiên bản</b><small>${__APP_VERSION__}</small></div></div>
     </div>
     ${FOOTER}
   </main>`;
+  storageInfo().then(t => { const el = document.getElementById('set-storage'); if (el) el.textContent = t.text; });
   exams.all().then(l => { const el = document.getElementById('set-n'); if (el) el.textContent = String(l.length); });
   $('#g-add').onclick = () => graderForm();
   app.querySelectorAll<HTMLElement>('[data-ge]').forEach(b => b.onclick = () => graderForm(undefined, graders.get(b.dataset.ge)));
@@ -83,3 +86,14 @@ export function pageDebug() {
   };
 }
 
+
+// Dung lượng app đang dùng trên máy
+export async function storageInfo() {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    if (!est?.usage || !est.quota) return { text: 'Không xác định', ratio: 0 };
+    const mb = (b: number) => b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(0.1, b / 1e6).toFixed(1) + ' MB';
+    const ratio = est.usage / est.quota;
+    return { text: `${mb(est.usage)} / ${mb(est.quota)} (${Math.round(ratio * 100)}%)${ratio > 0.8 ? ' · gần đầy, nên sao lưu và xoá bài cũ' : ''}`, ratio };
+  } catch { return { text: 'Không xác định', ratio: 0 }; }
+}

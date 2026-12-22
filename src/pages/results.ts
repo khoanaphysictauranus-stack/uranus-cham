@@ -7,6 +7,7 @@ import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate
 import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
 import { setCtx } from '../errors';
 import { graderForm } from './staff';
+import { apiFetch, NetError, outbox } from '../net';
 
 // Hoàn tất: tạo Excel + tóm tắt, gửi email về người chấm (máy chủ /api/send-report)
 export async function finishAndSend(e: Exam, g: Graded[]) {
@@ -27,23 +28,35 @@ export async function finishAndSend(e: Exam, g: Graded[]) {
   if (!navigator.onLine) return toast('Cần có mạng để gửi email', 3500);
   const btn = document.getElementById('finish') as HTMLButtonElement | null; if (btn) { btn.disabled = true; btn.textContent = 'Đang gửi email…'; }
   try {
-    const st = stats(e, g), groups = st ? perCode(e, g) : null;
-    const { buf } = await buildExcel(e, g);
-    let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
-    const sig = st ? `${st.n}|${st.mean.toFixed(3)}` : '';
-    const body = {
-      to: gr.email, grader: gr.name, exam: { name: e.name, className: e.className },
-      summary: st ? { n: st.n, mean: st.mean, max: st.max, min: st.min, pass: st.passRate, bands: st.bands, review } : { n: g.length, review },
-      comments: st ? (e.note && e.noteSig === sig ? e.note : comments(st, groups)) : '',
-      file: { base64: btoa(bin) },
-    };
-    const r = await fetch('api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ ' + r.status);
-    await exams.put({ ...(await exams.get(e.id))!, sentMailAt: Date.now() });
+    await sendReport(e.id);
+    outbox.remove('report', e.id);
     toast(`Đã gửi báo cáo tới ${gr.email}`, 3500); beep('ok'); nav.route();
-  } catch (err: any) { toast('Chưa gửi được: ' + err.message, 5000); if (btn) { btn.disabled = false; btn.textContent = '✅ Hoàn tất & gửi email'; } }
+  } catch (err: any) {
+    if (err instanceof NetError && err.retryable) { outbox.add('report', e.id); toast('Mạng chập chờn: báo cáo sẽ tự gửi khi có mạng ổn định', 4500); nav.route(); }
+    else { toast('Chưa gửi được: ' + err.message, 5000); if (btn) { btn.disabled = false; btn.textContent = '✅ Hoàn tất & gửi email'; } }
+  }
 }
+
+// Gửi báo cáo (không hỏi gì) — dùng cho nút Hoàn tất và cho hàng đợi gửi lại
+export async function sendReport(examId: string) {
+  const e = (await exams.get(examId))!; const gr = graders.get(e.grader);
+  if (!e || !gr) throw new NetError('Chưa chọn người chấm', false);
+  const all = await scans.byExam(e.id), g = all.map(s => grade(e, s, all));
+  const review = g.filter(needsReview).length;
+  const st = stats(e, g), groups = st ? perCode(e, g) : null;
+  const { buf } = await buildExcel(e, g);
+  let bin = ''; const u8 = new Uint8Array(buf); for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  const sig = st ? `${st.n}|${st.mean.toFixed(3)}` : '';
+  const body = {
+    to: gr.email, grader: gr.name, exam: { name: e.name, className: e.className },
+    summary: st ? { n: st.n, mean: st.mean, max: st.max, min: st.min, pass: st.passRate, bands: st.bands, review } : { n: g.length, review },
+    comments: st ? (e.note && e.noteSig === sig ? e.note : comments(st, groups)) : '',
+    file: { base64: btoa(bin) },
+  };
+  await apiFetch('api/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { timeout: 45000 });
+  await exams.put({ ...(await exams.get(e.id))!, sentMailAt: Date.now() });
+}
+outbox.on('report', id => sendReport(id));
 
 /* ============ Bảng điểm ============ */
 export async function pageResults(id: string) {
@@ -58,6 +71,7 @@ export async function pageResults(id: string) {
   <main>
     <div class="kpis"><div><b>${g.length}</b><small>bài</small></div><div><b>${fmt(sc.reduce((a, b) => a + b, 0) / (sc.length || 1))}</b><small>điểm TB</small></div><div class="${nrv ? 'warnk' : ''}"><b>${nrv}</b><small>cần xem lại</small></div></div>
     <button class="big primary" id="finish">✅ Hoàn tất & gửi email</button>
+    ${outbox.has('report', e.id) ? `<p class="warn small center">⏳ Báo cáo đang chờ mạng để tự gửi</p>` : ''}
     ${e.sentMailAt ? `<p class="muted small center">Đã gửi báo cáo lúc ${new Date(e.sentMailAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${graders.get(e.grader) ? ' tới ' + esc(graders.get(e.grader)!.email) : ''}</p>` : ''}
     <div class="row2"><button class="big" id="xl">⬇ Xuất Excel</button><a class="big" href="#/rep/${id}">📄 Biên bản</a></div>
     <label class="chk"><input type="checkbox" id="flt" ${filter ? 'checked' : ''}> Chỉ hiện bài cần xem lại</label>

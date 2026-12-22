@@ -1,5 +1,6 @@
 // Chia sẻ Key bằng mã ngắn + gom kết quả (cần mạng). Máy chủ: /api/key, /api/results
 import { exams, scans, uid, type Exam, type Scan } from './db';
+import { apiFetch, NetError } from './net';
 
 const API = 'api/';
 export const deviceId = () => { try { let d = localStorage.getItem('device-id'); if (!d) { d = uid().replace(/[^a-z0-9]/gi, ''); localStorage.setItem('device-id', d); } return d; } catch { return 'dev' + Date.now(); } };
@@ -10,11 +11,8 @@ export const shareLink = (code: string) => `${location.origin}${location.pathnam
 const examPayload = (e: Exam) => ({ name: e.name, className: e.className, numQuestions: e.numQuestions, totalScore: e.totalScore, useCode: e.useCode !== false, keys: e.keys });
 
 async function call(method: string, path: string, body?: any) {
-  if (!navigator.onLine) throw new Error('Cần có mạng để dùng mã Key');
-  const r = await fetch(API + path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Lỗi máy chủ ' + r.status);
-  return j;
+  if (!navigator.onLine) throw new NetError('Cần có mạng để dùng mã Key', true);
+  return apiFetch(API + path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
 }
 
 // Người tạo: tạo mã (hoặc trả về mã đã có)
@@ -51,6 +49,7 @@ export async function joinByCode(raw: string): Promise<Exam> {
 // Người nhận: kiểm tra Key có bản mới không
 export async function checkUpdate(e: Exam): Promise<{ v: number; exam: any } | null> {
   if (e.share?.role !== 'member' || !navigator.onLine) return null;
+  const k = 'chk-' + e.share.code; try { if (Date.now() - +(localStorage.getItem(k) || 0) < 3600e3) return null; localStorage.setItem(k, String(Date.now())); } catch { }
   try { const j = await call('GET', 'key?code=' + e.share.code); return j.v > e.share.v ? j : null; } catch { return null; }
 }
 export async function applyUpdate(e: Exam, j: { v: number; exam: any }) {

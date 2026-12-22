@@ -10,7 +10,30 @@ import { pageReport } from './pages/report';
 import { pageSettings, pageDebug } from './pages/settings';
 import { normCode } from './share';
 
-registerSW({ immediate: true });
+import { outbox } from './net';
+import { toast } from './ui';
+import './pages/results'; // đăng ký việc gửi lại báo cáo
+import './pages/exam';
+
+// ===== Bản mới: không tự tải lại giữa chừng. Ở trang chủ thì cập nhật luôn, nơi khác hiện thanh nhắc =====
+let needUpdate = false;
+const updateSW = registerSW({ immediate: true, onNeedRefresh() { needUpdate = true; maybeUpdate(); } });
+const atHome = () => /^#?\/?$/.test(location.hash) && !document.querySelector('.sheet-wrap');
+function maybeUpdate() {
+  if (!needUpdate) return;
+  if (atHome()) { updateSW(true); return; }
+  if (document.getElementById('upd-bar') || location.hash.startsWith('#/scan')) return; // không che màn hình quét
+  const b = document.createElement('div'); b.id = 'upd-bar'; b.className = 'upd-bar';
+  b.innerHTML = '<span>✨ Có bản mới của Uranus Scan</span><button>Cập nhật</button><button class="x" aria-label="Để sau">✕</button>';
+  b.querySelector('button')!.onclick = () => updateSW(true);
+  (b.querySelector('.x') as HTMLElement).onclick = () => b.remove();
+  document.body.appendChild(b);
+}
+window.addEventListener('hashchange', () => setTimeout(maybeUpdate, 300));
+// Hàng đợi: gửi lại khi có mạng
+const flush = () => outbox.flush(n => toast(`Đã tự gửi ${n} mục đang chờ mạng`, 3500));
+window.addEventListener('online', flush);
+setTimeout(flush, 3000);
 navigator.storage?.persist?.();
 
 /* ============ Router ============ */

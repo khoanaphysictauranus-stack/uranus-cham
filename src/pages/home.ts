@@ -53,6 +53,9 @@ export async function pageHome() {
     ${isStandalone() ? '' : `<div class="tipcard install"><div class="empty-ic">📲</div><p><b>Cài ra màn hình chính</b> để dùng như app, kể cả khi không có mạng.<br><span class="muted">iPhone: Safari → Chia sẻ → “Thêm vào MH chính”. Android: Chrome → ⋮ → “Cài đặt ứng dụng”.</span></p></div>`}
     ${FOOTER}
   </main>`;
+  import('./settings').then(m => m.storageInfo()).then(t => {
+    if (t.ratio > 0.8) { const w = document.createElement('div'); w.className = 'warn'; w.textContent = '⚠ Bộ nhớ app gần đầy (' + t.text + '). Vào Cài đặt để sao lưu, rồi xoá bài kiểm tra cũ.'; document.querySelector('main')?.prepend(w); }
+  });
   $('#new').onclick = () => examForm();
   $('#join').onclick = () => joinForm();
 }

@@ -2,13 +2,12 @@
 import { list } from '@vercel/blob';
 import { deleteCode, send } from './_lib.js';
 const DAYS = 90;
-const ONE_OFF = ['8KTW9P', 'SDAPBB']; // mã thử khi phát triển (xoá 1 lần)
 
 export default async function handler(req, res) {
   try {
     const secret = process.env.CRON_SECRET;
     const isCron = /vercel-cron/i.test(req.headers['user-agent'] || '');
-    if (secret ? req.headers.authorization !== `Bearer ${secret}` : !isCron && req.query.oneoff !== '1') return send(res, 401, { error: 'Không có quyền' });
+    if (secret ? req.headers.authorization !== `Bearer ${secret}` : !isCron) return send(res, 401, { error: 'Không có quyền' });
     const last = {};
     let cursor;
     do {
@@ -17,7 +16,7 @@ export default async function handler(req, res) {
       cursor = r.hasMore ? r.cursor : undefined;
     } while (cursor);
     const cut = Date.now() - DAYS * 864e5, removed = [];
-    for (const [code, t] of Object.entries(last)) if (t < cut || ONE_OFF.includes(code)) { await deleteCode(code); removed.push(code); }
+    for (const [code, t] of Object.entries(last)) if (t < cut) { await deleteCode(code); removed.push(code); }
     return send(res, 200, { checked: Object.keys(last).length, removed });
   } catch (e) { return send(res, 500, { error: String(e?.message || e) }); }
 }

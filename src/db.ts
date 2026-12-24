@@ -27,11 +27,21 @@ function db() {
       const s = d.createObjectStore('scans', { keyPath: 'id' });
       s.createIndex('examId', 'examId');
     };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const d = r.result;
+      // Trình duyệt (nhất là iPhone khi app chạy nền lâu) có thể tự đóng kết nối: lần sau mở lại
+      d.onclose = () => { dbp = null; };
+      d.onversionchange = () => { d.close(); dbp = null; };
+      res(d);
+    };
+    r.onerror = () => { dbp = null; rej(r.error); };
   });
 }
 function req<T>(r: IDBRequest<T>) { return new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
-async function store(name: string, mode: IDBTransactionMode = 'readonly') { return (await db()).transaction(name, mode).objectStore(name); }
+async function store(name: string, mode: IDBTransactionMode = 'readonly') {
+  try { return (await db()).transaction(name, mode).objectStore(name); }
+  catch (e: any) { if (e?.name !== 'InvalidStateError') throw e; dbp = null; return (await db()).transaction(name, mode).objectStore(name); } // kết nối đang đóng: mở lại 1 lần
+}
 // Nhân sự chấm bài: danh sách dùng chung trên máy chủ, máy giữ bản tạm (id = email)
 export interface Grader { id: string; name: string; email: string; role?: string }
 export const graders = {

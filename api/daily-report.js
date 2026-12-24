@@ -16,7 +16,8 @@ export default async function handler(req, res) {
     if (done >= (force ? 3 : 1)) return res.status(200).json({ skipped: 'Hôm nay đã gửi báo cáo', day });
     await put(`daily/${day}.json`, JSON.stringify({ n: done + 1 }), { ...PUT_OPTS, allowOverwrite: true });
 
-    const base = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
+    // Luôn kiểm tra tên miền chính (địa chỉ bản deploy riêng bị Vercel khoá đăng nhập nên trả về trang khác)
+    const base = process.env.PUBLIC_URL || 'https://uranus-cham.vercel.app';
     const checks = [];
     const check = async (name, fn) => { const t = Date.now(); try { const note = await fn(); checks.push({ name, ok: true, note: note || '', ms: Date.now() - t }); } catch (e) { checks.push({ name, ok: false, note: String(e?.message || e).slice(0, 200), ms: Date.now() - t }); } };
     await check('Trang chủ', async () => { const r = await fetch(base + '/', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); const h = await r.text(); if (!h.includes('Uranus')) throw new Error('Nội dung trang không đúng'); });

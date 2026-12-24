@@ -88,6 +88,7 @@ describe('Đồng bộ', () => {
 
 describe('Ảnh phiếu 2 ngày', () => {
   it('lưu, đọc và hết hạn theo thời điểm quét', async () => {
+    // @ts-ignore
     const { default: img } = await import('../api/img.js');
     const call = async (method: string, body?: any, query: any = {}) => { const out: any = {}; const res: any = { setHeader() {}, status(c: number) { out.code = c; return res; }, json(j: any) { out.body = j; return res; }, end() { return res; } }; await img({ method, body, query, headers: { origin: 'https://uranus-cham.vercel.app', host: 'uranus-cham.vercel.app', 'content-length': '100' } } as any, res); return out; };
     const u = 'data:image/jpeg;base64,AAAA';

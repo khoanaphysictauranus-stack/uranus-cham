@@ -108,5 +108,5 @@ export async function restore(file: File) {
   for (const e of j.exams) await exams.put(e);
 
   for (const s of j.scans) await scans.put({ ...s, image: s.image ? await u2b(s.image) : undefined, nameImage: s.nameImage ? await u2b(s.nameImage) : undefined });
-  return { exams: j.exams.length, scans: j.scans.length };
+  return { exams: j.exams.length, scans: j.scans.length, staff: (j.staff || []) as { email: string; name: string }[] };
 }

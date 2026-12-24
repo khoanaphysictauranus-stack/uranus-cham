@@ -58,7 +58,7 @@ export function pageSettings() {
   };
   $<HTMLInputElement>('#rs').onchange = async ev => {
     const f = (ev.target as HTMLInputElement).files?.[0]; if (!f) return;
-    try { const r = await restore(f); toast(`Đã nạp ${r.exams} bài kiểm tra, ${r.scans} phiếu. Đang đẩy lên kho chung…`, 4000); syncNow(); } catch (err: any) { toast('Lỗi: ' + err.message); }
+    try { const r = await restore(f); if (r.staff.length) await staffAction({ action: 'bulk', list: r.staff }).catch(() => {}); toast(`Đã nạp ${r.exams} bài kiểm tra, ${r.scans} phiếu. Đang đẩy lên kho chung…`, 4000); syncNow(); } catch (err: any) { toast('Lỗi: ' + err.message); }
   };
 }
 

@@ -4,13 +4,9 @@ import fs from 'node:fs';
 
 const store = new Map<string, { body: string; at: number }>();
 const sent: any[] = [];
-const ops = { list: 0, put: 0, get: 0 };
-vi.mock('@vercel/blob', () => ({
-  put: async (p: string, body: string, o: any) => { ops.put++; if (store.has(p) && !o?.allowOverwrite) throw new Error('blob đã tồn tại'); store.set(p, { body, at: Date.now() }); return { pathname: p }; },
-  list: async ({ prefix = '', limit }: any) => { ops.list++; let b = [...store.keys()].filter(k => k.startsWith(prefix)).sort().map(pathname => ({ pathname, url: 'u:' + pathname, uploadedAt: new Date(store.get(pathname)!.at).toISOString() })); if (limit) b = b.slice(0, limit); return { blobs: b, hasMore: false }; },
-  get: async (p: string) => (ops.get++, 0) || store.has(p) ? { stream: new Blob([store.get(p)!.body]).stream() } : null,
-  del: async (urls: string[]) => { for (const u of urls) store.delete(u.slice(2)); },
-}));
+vi.mock('@upstash/redis', async () => ({ Redis: (await import('./fakeRedis')).FakeRedis }));
+import { st, resetFake } from './fakeRedis';
+process.env.KV_REST_API_URL = 'https://x'; process.env.KV_REST_API_TOKEN = 't';
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: async (m: any) => { sent.push(m); }, verify: async () => true }) } }));
 
 const H = { host: 'uranus.vercel.app', origin: 'https://uranus.vercel.app', 'user-agent': 'test' };
@@ -20,7 +16,7 @@ async function call(mod: string, method: string, body?: any, query: any = {}, he
   return out;
 }
 const exam = { name: 'Thử', numQuestions: 40, totalScore: 10, keys: { '101': Array(40).fill('A') } };
-beforeEach(() => { store.clear(); sent.length = 0; ops.list = ops.put = ops.get = 0; process.env.GMAIL_USER = 'u@gmail.com'; process.env.GMAIL_APP_PASSWORD = 'x'; });
+beforeEach(() => { resetFake(); sent.length = 0; process.env.GMAIL_USER = 'u@gmail.com'; process.env.GMAIL_APP_PASSWORD = 'x'; });
 
 describe('Mã Key', () => {
   it('tạo, đọc, cập nhật, chặn người lạ, ngừng chia sẻ', async () => {
@@ -96,15 +92,15 @@ describe('Báo cáo sáng & dọn kho', () => {
 describe('Tiết kiệm hạn mức kho', () => {
   it('đọc mã Key, nhập mã, kiểm tra cập nhật: không tốn lượt "tìm"', async () => {
     const c = await call('key', 'POST', { exam });
-    ops.list = 0;
+    st.cmds = 0;
     for (let i = 0; i < 20; i++) await call('key', 'GET', null, { code: c.j.code });
-    expect(ops.list).toBe(0);
+    expect(st.cmds).toBeLessThanOrEqual(20 * 3); // mỗi lần đọc chỉ vài lượt, không quét cả kho
   });
   it('báo lỗi trùng không tốn lượt ghi', async () => {
     await call('report-error', 'POST', { message: 'Lỗi Z', blocking: true }, {}, { ...H, 'x-forwarded-for': '5.5.5.1' });
-    ops.put = 0; ops.list = 0;
+    st.cmds = 0;
     for (let i = 0; i < 4; i++) await call('report-error', 'POST', { message: 'Lỗi Z' }, {}, { ...H, 'x-forwarded-for': '5.5.5.' + (2 + i) });
-    expect(ops.put + ops.list).toBe(0);
+    expect(st.cmds).toBeLessThanOrEqual(4 * 3);
   });
 });
 

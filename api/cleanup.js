@@ -1,5 +1,5 @@
 // Dọn kho mỗi ngày (Vercel Cron): xoá mã không được dùng quá 90 ngày, cùng kết quả của mã đó.
-import { list } from '@vercel/blob';
+import { list } from './_store.js';
 import { deleteCode, send } from './_lib.js';
 const DAYS = 90;
 
@@ -16,7 +16,7 @@ export default async function handler(req, res) {
       cursor = r.hasMore ? r.cursor : undefined;
     } while (cursor);
     const cut = Date.now() - DAYS * 864e5, removed = [];
-    const { del } = await import('@vercel/blob');
+    const { del } = await import('./_store.js');
     for (const pre of ['errors/', 'errmail/', 'mail/', 'daily/', 'health/']) { let c2, old = []; do { const r = await list({ prefix: pre, cursor: c2, limit: 1000 }); old.push(...r.blobs.filter(b => new Date(b.uploadedAt).getTime() < Date.now() - 30 * 864e5)); c2 = r.hasMore ? r.cursor : undefined; } while (c2); if (old.length) await del(old.map(b => b.url)); }
     for (const [code, t] of Object.entries(last)) if (t < cut) { await deleteCode(code); removed.push(code); }
     return send(res, 200, { checked: Object.keys(last).length, removed });

@@ -1,7 +1,7 @@
 // Chống tái diễn: báo cáo sáng báo nhầm, kho trên máy bị trình duyệt đóng
 import 'fake-indexeddb/auto';
 import { describe, it, expect, vi } from 'vitest';
-vi.mock('@vercel/blob', () => ({ list: async () => ({ blobs: [] }), put: async () => ({}), del: async () => {}, get: async () => null }));
+vi.mock('@upstash/redis', async () => ({ Redis: (await import('./fakeRedis')).FakeRedis }));
 // @ts-ignore
 import { BASE, runOne, checkList } from '../api/_health.js';
 import { readFileSync } from 'fs';

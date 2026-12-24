@@ -1,11 +1,12 @@
 // Ảnh phiếu đã quét: lưu 2 ngày rồi tự xoá (Redis EX). Mọi máy xem được.
 // POST {id, image, nameImage} (dataURL JPEG đã nén) | GET ?id= | DELETE ?id=
-import { send, sameOrigin, tooBig, redis } from './_lib.js';
+import { send, sameOrigin, tooBig, redis , limited } from './_lib.js';
 export const TTL = 2 * 24 * 3600;
 const okId = id => typeof id === 'string' && /^[a-z0-9]{6,24}$/i.test(id);
 const okImg = u => typeof u === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u);
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'img', 120)) return;
   try {
     const r = redis();
     if (req.method === 'GET') {

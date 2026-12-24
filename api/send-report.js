@@ -1,7 +1,7 @@
 // POST {to, grader, exam, summary, comments, file:{name, base64}} -> gửi email báo cáo điểm cho người chấm
 // Cấu hình trên Vercel: GMAIL_USER (địa chỉ Gmail gửi đi), GMAIL_APP_PASSWORD (mật khẩu ứng dụng 16 ký tự)
 import nodemailer from 'nodemailer';
-import { send, sameOrigin, tooBig, bump, today } from './_lib.js';
+import { send, sameOrigin, tooBig, bump, today , limited } from './_lib.js';
 
 const DAILY_CAP = 150;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,6 +9,7 @@ const okEmail = e => /^[^\s@<>,;]{1,64}@[^\s@<>,;]{1,190}\.[a-z]{2,}$/i.test(e);
 const num = (x, d = 2) => (x == null || isNaN(x)) ? '—' : (+(+x).toFixed(d)).toLocaleString('vi-VN');
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'send-report', 20)) return;
   try {
     if (req.method !== 'POST') return send(res, 405, { error: 'Phương thức không hỗ trợ' });
     if (!sameOrigin(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });

@@ -1,7 +1,7 @@
 // POST {code, device, sender, scans[]}  -> giáo viên khác gửi kết quả (không có ảnh)
 // GET  ?code=&token=                     -> người tạo gom kết quả: [{device, sender, at, scans}]
-import { normCode, validCode, hash, latestKey, readJson, send, PUT_OPTS, sameOrigin, tooBig } from './_lib.js';
-import { put, list } from '@vercel/blob';
+import { normCode, validCode, hash, latestKey, readJson, send, PUT_OPTS, sameOrigin, tooBig , limited } from './_lib.js';
+import { put, list } from './_store.js';
 
 const clean = s => ({
   id: String(s.id || '').slice(0, 40), sbd: String(s.sbd || '').replace(/[^0-9?]/g, '').slice(0, 10),
@@ -12,6 +12,7 @@ const clean = s => ({
 });
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'results', 60)) return;
   try {
     if (req.method === 'POST') {
       if (!sameOrigin(req)) return send(res, 403, { error: 'Yêu cầu không hợp lệ' });

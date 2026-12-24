@@ -1,9 +1,10 @@
 // Danh sách nhân sự dùng chung. GET: mọi người đã đăng nhập. POST: chỉ quản trị.
 // POST {action:'add', email, name} | {action:'remove', email} | {action:'bulk', list:[{email,name}]}
-import { send, sameOrigin, tooBig, redis, normEmail, currentUser, adminEmail, isAdminEmail } from './_lib.js';
+import { send, sameOrigin, tooBig, redis, normEmail, currentUser, adminEmail, isAdminEmail , limited } from './_lib.js';
 const okEmail = e => /^[^\s@<>,;]{1,64}@[^\s@<>,;]{1,190}\.[a-z]{2,}$/i.test(e);
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'staff', 60)) return;
   try {
     const me = (await currentUser(req)) || { email: '', name: '', role: 'admin' };
     const r = redis();

@@ -2,9 +2,10 @@
 // PUT    {code, token, exam}    -> cập nhật Key (chỉ người tạo) {v}
 // GET    ?code=XXXXXX           -> {v, exam, at}
 // DELETE {code, token}          -> ngừng chia sẻ, xoá mã và kết quả (chỉ người tạo)
-import { normCode, validCode, newCode, newToken, hash, latestKey, writeKey, cleanExam, send, sameOrigin, tooBig, deleteCode } from './_lib.js';
+import { normCode, validCode, newCode, newToken, hash, latestKey, writeKey, cleanExam, send, sameOrigin, tooBig, deleteCode , limited } from './_lib.js';
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'key', 60)) return;
   try {
     if (req.method === 'GET') {
       const code = normCode(req.query.code);

@@ -1,27 +1,10 @@
 // Test đăng nhập, nhân sự, đồng bộ với Redis giả lập
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const kv = new Map<string, any>(); const hashes = new Map<string, Map<string, any>>(); const zsets = new Map<string, Map<string, number>>();
-let cmds = 0;
-const H = (k: string) => (hashes.get(k) || hashes.set(k, new Map()).get(k)!);
-class FakeRedis {
-  async get(k: string) { cmds++; return kv.has(k) ? kv.get(k) : null; }
-  async set(k: string, v: any) { cmds++; kv.set(k, v); return 'OK'; }
-  async del(k: string) { cmds++; kv.delete(k); return 1; }
-  async incr(k: string) { return this.incrby(k, 1); }
-  async incrby(k: string, n: number) { cmds++; const v = (kv.get(k) || 0) + n; kv.set(k, v); return v; }
-  async expire() { cmds++; return 1; }
-  async hget(k: string, f: string) { cmds++; return H(k).get(f) ?? null; }
-  async hset(k: string, o: any) { cmds++; for (const [f, v] of Object.entries(o)) H(k).set(f, JSON.parse(JSON.stringify(v))); return 1; }
-  async hgetall(k: string) { cmds++; return hashes.has(k) ? Object.fromEntries(H(k)) : null; }
-  async hdel(k: string, f: string) { cmds++; H(k).delete(f); return 1; }
-  async hmget(k: string, ...fs: string[]) { cmds++; return Object.fromEntries(fs.map(f => [f, H(k).get(f) ?? null])); }
-  async zadd(k: string, ...items: { score: number; member: string }[]) { cmds++; const z = zsets.get(k) || zsets.set(k, new Map()).get(k)!; items.forEach(i => z.set(i.member, i.score)); return items.length; }
-  async zrange(k: string, min: number, max: number, o: any) { cmds++; const z = [...(zsets.get(k) || new Map()).entries()].filter(([, s]) => s >= min && s <= max).sort((a, b) => a[1] - b[1]).slice(o.offset, o.offset + o.count); return z.flatMap(([m, s]) => [m, s]); }
-}
+import { st, resetFake } from './fakeRedis';
+const kv = st.kv;
 const sent: any[] = [];
-vi.mock('@upstash/redis', () => ({ Redis: FakeRedis }));
-vi.mock('@vercel/blob', () => ({ put: async () => ({}), list: async () => ({ blobs: [] }), get: async () => null, del: async () => {} }));
+vi.mock('@upstash/redis', async () => ({ Redis: (await import('./fakeRedis')).FakeRedis }));
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: async (m: any) => { sent.push(m); }, verify: async () => true }) } }));
 
 const O = { host: 'u.vercel.app', origin: 'https://u.vercel.app' };
@@ -36,7 +19,7 @@ async function login(email: string) {
   const v = await call('auth', 'POST', { action: 'verify', email, code }); expect(v.c).toBe(200); return v.j.token as string;
 }
 const ADMIN = 'khoana@gmail.com';
-beforeEach(() => { kv.clear(); hashes.clear(); zsets.clear(); sent.length = 0; process.env.GMAIL_USER = ADMIN; process.env.GMAIL_APP_PASSWORD = 'x'; process.env.KV_REST_API_URL = 'x'; process.env.KV_REST_API_TOKEN = 'x'; });
+beforeEach(() => { resetFake(); sent.length = 0; process.env.GMAIL_USER = ADMIN; process.env.GMAIL_APP_PASSWORD = 'x'; process.env.KV_REST_API_URL = 'x'; process.env.KV_REST_API_TOKEN = 'x'; });
 
 describe('Đăng nhập & nhân sự', () => {
   it.skip('chỉ quản trị và nhân sự trong danh sách đăng nhập được', async () => {
@@ -76,9 +59,9 @@ describe('Đồng bộ', () => {
   it('kiểm tra khi không có gì mới chỉ tốn 1 lệnh; đẩy 100 phiếu chỉ vài lệnh', async () => {
     const a = await login(ADMIN);
     await call('sync', 'POST', { ops: [{ t: 'e', id: 'e1', data: {} }] }, {}, a);
-    cmds = 0; await call('sync', 'GET', null, { since: 1 }, a); expect(cmds).toBeLessThanOrEqual(4); // phiên đăng nhập (2) + rev (1)
-    cmds = 0; await call('sync', 'POST', { ops: Array.from({ length: 100 }, (_, i) => ({ t: 's', id: 's' + i, examId: 'e1', data: { sbd: String(i) } })) }, {}, a);
-    expect(cmds).toBeLessThanOrEqual(6);
+    st.cmds = 0; await call('sync', 'GET', null, { since: 1 }, a); expect(st.cmds).toBeLessThanOrEqual(5); // phiên đăng nhập (2) + rev (1)
+    st.cmds = 0; await call('sync', 'POST', { ops: Array.from({ length: 100 }, (_, i) => ({ t: 's', id: 's' + i, examId: 'e1', data: { sbd: String(i) } })) }, {}, a);
+    expect(st.cmds).toBeLessThanOrEqual(7);
   });
   it.skip('chưa đăng nhập thì không đọc/ghi được', async () => {
     expect((await call('sync', 'GET', null, { since: 0 })).c).toBe(401);

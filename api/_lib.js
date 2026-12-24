@@ -1,5 +1,5 @@
-// Tiện ích chung cho API mã Key (Vercel Blob). File bắt đầu bằng "_" không thành endpoint.
-import { put, list, get, del } from '@vercel/blob';
+// Tiện ích chung cho API (dữ liệu lưu trên Upstash Redis). File bắt đầu bằng "_" không thành endpoint.
+import { put, list, get, del, getText } from './_store.js';
 export { del };
 import crypto from 'node:crypto';
 
@@ -11,7 +11,7 @@ export const newToken = () => crypto.randomBytes(18).toString('base64url');
 export const hash = t => crypto.createHash('sha256').update(String(t)).digest('hex');
 
 // Kho riêng tư (private): đọc qua SDK, không qua bộ nhớ đệm
-export async function readJson(pathname) { const r = await get(pathname, { access: 'private', useCache: false }); if (!r) throw new Error('Không đọc được dữ liệu'); return new Response(r.stream).json(); }
+export async function readJson(pathname) { const t = await getText(pathname); if (t == null) throw new Error('Không đọc được dữ liệu'); return JSON.parse(t); }
 export const PUT_OPTS = { access: 'private', addRandomSuffix: false, contentType: 'application/json' };
 
 // Mỗi mã lưu đúng 1 file keys/CODE/latest.json (ghi đè khi cập nhật) -> đọc thẳng, không phải "tìm trong kho".
@@ -54,7 +54,7 @@ export function cleanExam(e) {
   };
 }
 export function send(res, status, obj) {
-  res.setHeader('Cache-Control', 'no-store'); res.status(status).json(obj);
+  res.setHeader('Cache-Control', 'no-store'); res.status(status).json(obj); flushUsage();
   if (status >= 500) logError({ source: 'server', message: obj?.error || 'Lỗi máy chủ ' + status, url: res.req?.url }).catch(() => {});
 }
 
@@ -113,15 +113,8 @@ ${e.stack ? `<pre style="background:#fbf2f4;padding:10px;border-radius:8px;font-
 }
 
 // ===== Cơ sở dữ liệu dùng chung (Upstash Redis) + đăng nhập =====
-import { Redis } from '@upstash/redis';
-let _redis;
-export function redis() {
-  if (_redis) return _redis;
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL, token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new Error('Chưa kết nối cơ sở dữ liệu (Upstash Redis)');
-  return (_redis = new Redis({ url, token }));
-}
-export const setRedisForTest = r => { _redis = r; };
+import { redis, setRedisForTest, flushUsage } from './_redis.js';
+export { redis, setRedisForTest };
 export const normEmail = e => String(e || '').trim().toLowerCase();
 export const isAdminEmail = e => !!e && normEmail(e) === normEmail(adminEmail());
 // Người dùng đang đăng nhập (từ header Authorization: Bearer <token>), null nếu chưa/hết hạn hoặc đã bị xoá khỏi nhân sự
@@ -133,4 +126,17 @@ export async function currentUser(req) {
   if (isAdminEmail(email)) return { email, name: (await redis().hget('staff', email))?.name || 'Quản trị', role: 'admin' };
   const st = await redis().hget('staff', email);
   return st ? { email, name: st.name, role: 'staff' } : null;
+}
+
+// ===== Chặn gọi ồ ạt (bộ nhớ trong máy chủ, không tốn lượt kho) =====
+const _hits = new Map();
+export function limited(req, res, name, perMin) {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+  const k = name + '|' + ip, now = Date.now();
+  const h = (_hits.get(k) || []).filter(t => now - t < 60000); h.push(now); _hits.set(k, h);
+  if (_hits.size > 5000) _hits.clear();
+  if (h.length <= perMin) return false;
+  res.setHeader('Cache-Control', 'no-store'); res.setHeader('Retry-After', '30');
+  res.status(429).json({ error: 'Thao tác quá nhanh, vui lòng thử lại sau ít giây', throttled: true });
+  return true;
 }

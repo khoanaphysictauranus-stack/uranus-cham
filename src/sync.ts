@@ -76,8 +76,22 @@ export async function syncNow() {
   } catch (e: any) {
     syncState.error = e?.message || 'Lỗi đồng bộ';
     if (e instanceof NetError && e.status === 401) { /* không còn đăng nhập */ }
-  } finally { busy = false; }
+  } finally { busy = false; banner(); }
 }
+
+// Dòng báo nhỏ đầu trang khi đồng bộ tạm dừng (mất mạng hoặc kho chung gặp sự cố) — web vẫn dùng bình thường
+let failN = 0;
+export function banner() {
+  if (typeof document === 'undefined') return;
+  failN = syncState.error ? failN + 1 : 0;
+  const off = !navigator.onLine, bad = failN >= 2; // lỗi 2 lần liên tiếp mới báo, tránh chớp tắt
+  let el = document.getElementById('sync-banner');
+  if (!off && !bad) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'sync-banner'; document.body.prepend(el); }
+  const p = readQ().length;
+  el.textContent = (off ? '📴 Đang mất mạng' : '⏸ Đồng bộ tạm dừng') + ' · dữ liệu vẫn lưu trên máy' + (p ? ` (${p} thay đổi chờ đẩy lên)` : '') + ', có lại sẽ tự đồng bộ';
+}
+if (typeof window !== 'undefined') { window.addEventListener('offline', banner); window.addEventListener('online', () => { failN = 0; banner(); }); }
 
 // Lần đầu đăng nhập trên máy có sẵn dữ liệu cũ: đưa tất cả lên kho chung
 export async function migrateLocal() {

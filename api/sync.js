@@ -2,11 +2,12 @@
 // GET  ?since=N  -> {rev, items:[{t:'e'|'s', id, examId?, data|null}], more}
 // POST {ops:[{t:'e'|'s', id, examId?, data?, deleted?}]} -> {rev}
 // Lưu: hash 'exams' (id -> bài), hash 'scans:<examId>' (id -> phiếu, không có ảnh), zset 'changes' (thành viên -> số phiên bản)
-import { send, sameOrigin, tooBig, redis, currentUser } from './_lib.js';
+import { send, sameOrigin, tooBig, redis, currentUser , limited } from './_lib.js';
 const PAGE = 1500;
 const okId = s => typeof s === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(s);
 
 export default async function handler(req, res) {
+  if (limited(req, res, 'sync', 120)) return;
   try {
     const me = (await currentUser(req)) || { email: '', name: '', role: 'admin' };
     const r = redis();

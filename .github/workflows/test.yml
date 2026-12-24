@@ -12,3 +12,13 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  # Sau khi bản mới lên web (~3 phút): chạy các mục kiểm tra trên web thật, có lỗi thì email ngay
+  after-deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 180
+      - run: |
+          curl -s -m 90 "https://uranus-cham.vercel.app/api/daily-report?mode=deploy" | tee out.json
+          grep -q '"ok":true' out.json

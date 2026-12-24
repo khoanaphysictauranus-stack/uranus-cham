@@ -59,11 +59,18 @@ describe('Email báo cáo', () => {
 describe('Báo lỗi', () => {
   it('lọc trùng trong ngày, tối đa 10 thư, ghi rõ người dùng', async () => {
     const ips = (i: number) => ({ ...H, 'x-forwarded-for': '1.1.1.' + i });
-    expect((await call('report-error', 'POST', { message: 'Lỗi A 1', user: 'Cô Lan', screen: 'Màn hình quét bài' }, {}, ips(1))).j.emailed).toBe(true);
+    expect((await call('report-error', 'POST', { message: 'Lỗi A 1', blocking: true, user: 'Cô Lan', screen: 'Màn hình quét bài' }, {}, ips(1))).j.emailed).toBe(true);
     expect((await call('report-error', 'POST', { message: 'Lỗi A 2' }, {}, ips(2))).j.repeat).toBe(true);
     expect(sent[0].subject).toContain('Cô Lan'); expect(sent[0].html).toContain('Màn hình quét bài');
-    for (let i = 0; i < 12; i++) await call('report-error', 'POST', { message: 'Khác ' + 'abcdefghijkl'[i] }, {}, ips(10 + i));
+    for (let i = 0; i < 12; i++) await call('report-error', 'POST', { message: 'Khác ' + 'abcdefghijkl'[i], blocking: true }, {}, ips(10 + i));
     expect(sent.length).toBe(10);
+  });
+  it('lỗi tự khắc phục được: chỉ email khi lặp lại 3 lần', async () => {
+    const m = { message: 'Failed to execute transaction: The database connection is closing.' };
+    for (let i = 1; i <= 2; i++) expect((await call('report-error', 'POST', m, {}, { ...H, 'x-forwarded-for': '2.2.2.' + i })).j.emailed).toBe(false);
+    expect(sent.length).toBe(0);
+    expect((await call('report-error', 'POST', m, {}, { ...H, 'x-forwarded-for': '2.2.2.3' })).j.emailed).toBe(true);
+    expect(sent[0].html).toContain('Lặp lại 3 lần');
   });
   it('chặn gửi ồ ạt từ cùng một IP', async () => {
     const hh = { ...H, 'x-forwarded-for': '9.9.9.9' };
@@ -74,9 +81,9 @@ describe('Báo lỗi', () => {
 describe('Báo cáo sáng & dọn kho', () => {
   it('gửi 1 lần/ngày, mục kiểm tra đều chạy', async () => {
     const realFetch = globalThis.fetch;
-    globalThis.fetch = (async (u: any) => ({ ok: true, status: String(u).includes('ZZZZZZ') ? 404 : 200, text: async () => 'Uranus Scan' })) as any;
+    globalThis.fetch = (async (u: any) => { if (!String(u).startsWith('https://uranus-cham.vercel.app/')) throw new Error('sai địa chỉ ' + u); return { ok: !String(u).includes('ZZZZZZ'), status: String(u).includes('ZZZZZZ') ? 404 : 200, text: async () => 'Uranus Scan', json: async () => ({ rev: 1, items: [] }) }; }) as any;
     try {
-      const d = await call('daily-report', 'GET', null, {}); expect(d.j.mailed).toBe(true); expect(d.j.checks.every((c: string) => c.startsWith('OK'))).toBe(true);
+      const d = await call('daily-report', 'GET', null, {}); expect(d.j.mailed).toBe(true); expect(d.j.checks.every((c: string) => c.startsWith('ok'))).toBe(true);
       expect((await call('daily-report', 'GET', null, {})).j.skipped).toBeTruthy();
     } finally { globalThis.fetch = realFetch; }
   });
@@ -94,7 +101,7 @@ describe('Tiết kiệm hạn mức kho', () => {
     expect(ops.list).toBe(0);
   });
   it('báo lỗi trùng không tốn lượt ghi', async () => {
-    await call('report-error', 'POST', { message: 'Lỗi Z' }, {}, { ...H, 'x-forwarded-for': '5.5.5.1' });
+    await call('report-error', 'POST', { message: 'Lỗi Z', blocking: true }, {}, { ...H, 'x-forwarded-for': '5.5.5.1' });
     ops.put = 0; ops.list = 0;
     for (let i = 0; i < 4; i++) await call('report-error', 'POST', { message: 'Lỗi Z' }, {}, { ...H, 'x-forwarded-for': '5.5.5.' + (2 + i) });
     expect(ops.put + ops.list).toBe(0);

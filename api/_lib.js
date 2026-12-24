@@ -92,18 +92,23 @@ export async function logError(err) {
   const sig = hash(e.source + '|' + e.message.replace(/\d+/g, '#')).slice(0, 16);
   const path = `errors/${day}/${sig}.json`;
   const prev = await readMaybe(path);
-  if (prev) return { emailed: false, repeat: true };        // lỗi đã báo hôm nay: không ghi thêm
-  await put(path, JSON.stringify(e), { ...PUT_OPTS, allowOverwrite: true });
+  // Đếm số lần gặp trong ngày. Lỗi web tự khắc phục được chỉ ghi đếm; gửi email khi làm người dùng
+  // không thao tác được (blocking) hoặc cùng lỗi lặp lại từ 3 lần trong ngày. Mỗi lỗi tối đa 1 email/ngày.
+  if (prev?.mailed) return { emailed: false, repeat: true }; // đã báo hôm nay: không ghi thêm (tiết kiệm hạn mức kho)
+  const count = (prev?.count || 1) + (prev ? 1 : 0), blocking = !!err.blocking || !!prev?.blocking;
+  const mailed = !!prev?.mailed, should = !mailed && (e.source === 'server' || blocking || count >= 3);
+  await put(path, JSON.stringify({ ...(prev || e), count, blocking, mailed: mailed || should, last: Date.now() }), { ...PUT_OPTS, allowOverwrite: true });
+  if (!should) return { emailed: false, count };
   if (!(await bump(`errmail/${day}.json`, 10))) return { emailed: false, capped: true };
   const ok = await mailAdmin(`[Uranus Scan] ⚠ Lỗi ${e.source === 'server' ? 'máy chủ' : 'trên web'}${e.user ? ' · ' + e.user : ''}: ${e.message.slice(0, 70)}`,
     `<div style="font-family:Arial,sans-serif;max-width:640px"><div style="background:#7a1230;color:#fff;padding:14px 18px;border-radius:12px 12px 0 0"><b>Uranus Scan · Báo lỗi tự động</b></div>
 <div style="border:1px solid #ead6dc;border-top:0;padding:16px 18px;border-radius:0 0 12px 12px">
-<p><b>Lỗi:</b> ${escH(e.message)}</p><p><b>Người đang dùng:</b> ${e.source === 'server' ? 'Máy chủ (không gắn với người dùng)' : e.user ? `<b>${escH(e.user)}</b>${e.email ? ' · ' + escH(e.email) : ''}` : '<i>Chưa chọn người chấm</i>'}</p>
+<p><b>Lỗi:</b> ${escH(e.message)}</p><p><b>Mức độ:</b> ${e.source === 'server' ? 'Lỗi máy chủ' : blocking ? 'Làm người dùng không thao tác được' : `Lặp lại ${count} lần trong hôm nay`}</p><p><b>Người đang dùng:</b> ${e.source === 'server' ? 'Máy chủ (không gắn với người dùng)' : e.user ? `<b>${escH(e.user)}</b>${e.email ? ' · ' + escH(e.email) : ''}` : '<i>Chưa chọn người chấm</i>'}</p>
 ${e.exam ? `<p><b>Bài kiểm tra:</b> ${escH(e.exam)}</p>` : ''}
 <p><b>Nơi xảy ra:</b> ${e.source === 'server' ? 'Máy chủ · ' + escH(e.url) : escH(e.screen || e.url || 'Không rõ')}</p>
 <p><b>Thời gian:</b> ${new Date(e.at).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</p>${e.ua ? `<p><b>Thiết bị:</b> ${escH(e.ua)}</p>` : ''}${e.version ? `<p><b>Phiên bản app:</b> ${escH(e.version)}</p>` : ''}
 ${e.stack ? `<pre style="background:#fbf2f4;padding:10px;border-radius:8px;font-size:12px;white-space:pre-wrap">${escH(e.stack)}</pre>` : ''}
-<p style="color:#8a7079;font-size:12px">Cùng một lỗi chỉ báo 1 lần mỗi ngày, tối đa 10 thư lỗi/ngày. Tổng hợp đầy đủ có trong báo cáo 8:00 sáng.</p></div></div>`).catch(() => false);
+<p style="color:#8a7079;font-size:12px">Lỗi web tự khắc phục được không gửi email (chỉ ghi đếm). Cùng một lỗi chỉ báo 1 lần mỗi ngày, tối đa 10 thư lỗi/ngày. Tổng hợp đầy đủ có trong báo cáo 8:00 sáng.</p></div></div>`).catch(() => false);
   return { emailed: ok };
 }
 

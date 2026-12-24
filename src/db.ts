@@ -37,6 +37,14 @@ function db() {
     r.onerror = () => { dbp = null; rej(r.error); };
   });
 }
+// Quay lại web sau khi chạy nền lâu (>30 giây): mở lại kho cho chắc
+let hiddenAt = 0;
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > 30000 && dbp) { const old = dbp; dbp = null; old.then(d => d.close()).catch(() => {}); }
+});
+export function _resetDbForTest() { dbp = null; }
+export function _dbForTest() { return db(); }
 function req<T>(r: IDBRequest<T>) { return new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function store(name: string, mode: IDBTransactionMode = 'readonly') {
   try { return (await db()).transaction(name, mode).objectStore(name); }

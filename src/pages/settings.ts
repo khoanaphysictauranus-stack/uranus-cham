@@ -14,7 +14,7 @@ import { syncNow, syncState, pendingCount, logout, refreshStaff, staffAction } f
 export function pageSettings() {
   const gl = graders.all(), admin = true;
   const ini = (n: string) => esc((n.trim().split(/\s+/).pop() || '?').charAt(0).toUpperCase());
-  const ago = (t: number) => !t ? 'chưa' : Date.now() - t < 60e3 ? 'vừa xong' : Math.round((Date.now() - t) / 60e3) + ' phút trước';
+  const ago = (t: number) => !t ? '' : Date.now() - t < 60e3 ? 'vừa xong' : Math.round((Date.now() - t) / 60e3) + ' phút trước';
   app.innerHTML = `
   <section class="hero hero-sm">
     <div class="hero-top"><a class="back-light" href="#/" aria-label="Quay lại">‹</a><img class="logo-img" src="logo-mark.png" alt=""><div class="brand"><small>PHẦN MỀM CHẤM TRẮC NGHIỆM</small><b>Cài đặt</b></div></div>
@@ -23,7 +23,7 @@ export function pageSettings() {
   <main class="home">
     <h2 class="sec">☁ Đồng bộ</h2>
     <div class="group">
-      <button class="grow" id="sync-now"><span class="ic">🔄</span><div class="gtxt"><b>Đồng bộ ngay</b><small id="sync-st">${pendingCount() ? `⏳ ${pendingCount()} thay đổi chờ đẩy lên` : '✓ Đã đồng bộ ' + ago(syncState.lastOk)}${syncState.error ? ' · ' + esc(syncState.error) : ''}</small></div><span class="go">›</span></button>
+      <button class="grow" id="sync-now"><span class="ic">🔄</span><div class="gtxt"><b>Đồng bộ ngay</b><small id="sync-st">${pendingCount() ? `⏳ ${pendingCount()} thay đổi chờ đẩy lên` : (syncState.lastOk ? '✓ Đã đồng bộ ' + ago(syncState.lastOk) : 'Đang đồng bộ…')}${syncState.error ? ' · ' + esc(syncState.error) : ''}</small></div><span class="go">›</span></button>
     </div>
     <h2 class="sec">👥 Nhân sự chấm bài</h2>
     <div class="group">
@@ -32,7 +32,7 @@ export function pageSettings() {
     </div>
     <h2 class="sec">💾 Dữ liệu</h2>
     <div class="group">
-      <div class="grow"><span class="ic">☁</span><div class="gtxt"><b>Dữ liệu dùng chung</b><small>Bài kiểm tra, Key, điểm và tên học sinh tự đồng bộ trên mọi máy. Ảnh phiếu chỉ lưu ở máy đã quét.</small></div></div>
+      <div class="grow"><span class="ic">☁</span><div class="gtxt"><b>Dữ liệu dùng chung</b><small>Bài kiểm tra, Key, điểm và tên học sinh tự đồng bộ trên mọi máy. Ảnh phiếu giữ 2 ngày, máy nào cũng xem được.</small></div></div>
       <button class="grow" id="bk"><span class="ic">⬇</span><div class="gtxt"><b>Xuất file sao lưu</b><small>Lưu toàn bộ dữ liệu trên máy này ra file .json (kèm ảnh phiếu)</small></div><span class="go">›</span></button>
       <label class="grow"><span class="ic">⬆</span><div class="gtxt"><b>Nạp từ file sao lưu</b><small>Đưa dữ liệu từ file vào kho chung</small></div><span class="go">›</span><input type="file" accept=".json,application/json" id="rs" hidden></label>
     </div>

@@ -83,6 +83,8 @@ export async function syncNow() {
 let failN = 0;
 export function banner() {
   if (typeof document === 'undefined') return;
+  const stEl = document.getElementById('sync-st'), pq = readQ().length;
+  if (stEl) stEl.textContent = syncState.error ? '⚠ ' + syncState.error : pq ? `⏳ ${pq} thay đổi chờ đẩy lên` : '✓ Đã đồng bộ vừa xong';
   failN = syncState.error ? failN + 1 : 0;
   const off = !navigator.onLine, bad = failN >= 2; // lỗi 2 lần liên tiếp mới báo, tránh chớp tắt
   let el = document.getElementById('sync-banner');

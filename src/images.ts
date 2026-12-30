@@ -1,3 +1,4 @@
+import { loadBitmap } from './ui';
 // Ảnh phiếu: giữ 2 ngày, đưa lên kho để máy nào cũng xem được
 import { scans, type Scan } from './db';
 import { apiFetch, outbox, NetError } from './net';
@@ -7,7 +8,7 @@ const u2b = async (u: string) => (await fetch(u)).blob();
 
 // Nén lại cho nhẹ (rộng 1000px, JPEG 0.6) trước khi gửi
 async function shrink(b: Blob, maxW: number, q: number): Promise<string> {
-  const bmp = await createImageBitmap(b); const k = Math.min(1, maxW / bmp.width);
+  const bmp = await loadBitmap(b); if (!bmp) throw new Error('Ảnh phiếu hỏng, bỏ qua'); const k = Math.min(1, maxW / bmp.width);
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', q);
@@ -19,7 +20,7 @@ export async function uploadImage(id: string) {
 }
 outbox.on('img', id => uploadImage(id));
 export function queueImage(id: string) {
-  uploadImage(id).catch(err => { if (!(err instanceof NetError) || err.retryable) outbox.add('img', id); });
+  uploadImage(id).catch(err => { if (err instanceof NetError && err.retryable) outbox.add('img', id); });
 }
 // Lấy ảnh: có trên máy thì dùng, không thì tải từ kho (trong 2 ngày) rồi giữ lại trên máy
 export async function ensureImage(s: Scan): Promise<Scan> {

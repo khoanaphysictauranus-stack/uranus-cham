@@ -4,7 +4,7 @@ import { grade, needsReview, fmt, stats, comments, perCode, difficulty, discLabe
 import { detect, read, fileToImageData, template } from '../omr/client';
 import { beep, unlockAudio } from '../feedback';
 import { createShare, stopShare, syncShare, joinByCode, checkUpdate, applyUpdate, sendResults, gatherResults, senderName, shareLink, normCode } from '../share';
-import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel } from '../ui';
+import { app, esc, $, go, toast, sheet, header, copy, FOOTER, keyName, isStandalone, answerGrid, bindGrid, nav, exportExcel, buildExcel , loadBitmap } from '../ui';
 import { setCtx } from '../errors';
 import { session } from '../auth';
 import { ensureImage } from '../images';
@@ -122,7 +122,12 @@ export async function pageScanDetail(sid: string) {
 }
 
 export async function drawReview(c: HTMLCanvasElement, s: Scan, g: Graded, showFills?: number[][]) {
-  const bmp = await createImageBitmap(s.image!);
+  let bmp = s.image ? await loadBitmap(s.image) : null;
+  if (!bmp) { // ảnh trên máy bị hỏng: tải lại bản trên kho (trong 2 ngày)
+    const s2 = await ensureImage({ ...s, image: undefined });
+    if (s2.image) bmp = await loadBitmap(s2.image);
+  }
+  if (!bmp) { c.replaceWith(Object.assign(document.createElement('p'), { className: 'muted small', textContent: 'Không mở được ảnh phiếu trên trình duyệt này (điểm và đáp án vẫn đúng). Thử mở web bằng Safari hoặc Chrome.' })); return; }
   c.width = bmp.width; c.height = bmp.height;
   const x = c.getContext('2d')!; x.drawImage(bmp, 0, 0);
   const k = bmp.width / template.width, R = template.bubbleRadius * k;

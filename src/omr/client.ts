@@ -1,3 +1,4 @@
+import { loadBitmap } from '../ui';
 // Giao tiếp với Worker nhận diện
 import OmrWorker from './worker?worker';
 import tpl from '../templates/uranus-a5-v1.json';
@@ -22,7 +23,7 @@ export async function read(img: ImageData): Promise<ReadOut> {
 }
 // Đọc từ file ảnh (chọn trong thư viện)
 export async function fileToImageData(f: Blob, maxSide = 2400): Promise<ImageData> {
-  const bmp = await createImageBitmap(f);
+  const bmp = await loadBitmap(f); if (!bmp) throw new Error('Không đọc được ảnh này, thử chọn ảnh khác');
   const s = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
   const x = c.getContext('2d', { willReadFrequently: true })!; x.drawImage(bmp, 0, 0, c.width, c.height);

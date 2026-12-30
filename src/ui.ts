@@ -48,3 +48,16 @@ export const nav: { route: () => Promise<void> | void; cleanup: (() => void) | n
 // Phần Excel nặng: chỉ tải khi bấm xuất/gửi để app mở nhanh
 export const exportExcel = async (...a: Parameters<typeof import('./export').exportExcel>) => (await import('./export')).exportExcel(...a);
 export const buildExcel = async (...a: Parameters<typeof import('./export').buildExcel>) => (await import('./export')).buildExcel(...a);
+
+// Mở ảnh từ Blob an toàn: một số trình duyệt trên iPhone (Facebook, Zalo, Safari cũ) lỗi createImageBitmap
+// với ảnh lưu trong kho máy → thử cách khác bằng thẻ <img>. Trả null nếu ảnh hỏng.
+export async function loadBitmap(b: Blob): Promise<(CanvasImageSource & { width: number; height: number }) | null> {
+  try { return await createImageBitmap(b); } catch { }
+  try {
+    const buf = await b.arrayBuffer(); // đọc lại thành bản mới (Blob cũ trong kho có thể đã mất liên kết)
+    const fresh = new Blob([buf], { type: b.type || 'image/jpeg' });
+    try { return await createImageBitmap(fresh); } catch { }
+    const url = URL.createObjectURL(fresh), img = new Image();
+    try { img.src = url; await img.decode(); return img; } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  } catch { return null; }
+}
